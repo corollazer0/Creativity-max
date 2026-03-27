@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI-Driven Hub ROI Report v2</title>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+
+    :root {
+      /* Color Palette: Opacity-based hierarchy */
+      --bg-base: #000000;
+      --text-100: rgba(255, 255, 255, 1);    /* 강조, Title, 숫자 */
+      --text-70: rgba(255, 255, 255, 0.7);   /* 본문, Subtitle */
+      --text-40: rgba(255, 255, 255, 0.4);   /* 라벨, 부가정보 */
+      --border-15: rgba(255, 255, 255, 0.15); /* 구분선 */
+      --track-05: rgba(255, 255, 255, 0.05);  /* 차트 트랙 배경 */
+
+      /* Spacing System (Vertical Rhythm) */
+      --space-xs: 0.5rem;
+      --space-sm: 1rem;
+      --space-md: 2rem;
+      --space-lg: 4rem;
+      --space-xl: 6rem;
+
+      /* Fluid Typography (clamp: min, val, max) */
+      --font-label: clamp(0.75rem, 0.8vw, 0.9rem);
+      --font-body: clamp(1rem, 1.2vw, 1.25rem);
+      --font-sub: clamp(1.25rem, 1.6vw, 1.75rem);
+      --font-title: clamp(2rem, 3.5vw, 4rem);
+      --font-huge: clamp(4rem, 8vw, 10rem);
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-100);
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      overflow-x: hidden;
+      line-height: 1.6;
+      word-break: keep-all; /* 한글 잘림 방지 */
+      overflow-wrap: break-word;
+    }
+
+    /* Subtle Architectural Grid Lines */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0; left: 10vw; width: 1px; height: 100vh;
+      background-color: rgba(255, 255, 255, 0.03);
+      z-index: -1;
+      pointer-events: none;
+    }
+    body::after {
+      content: '';
+      position: fixed;
+      top: 0; right: 10vw; width: 1px; height: 100vh;
+      background-color: rgba(255, 255, 255, 0.03);
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    .deck-container {
+      height: 100vh;
+      overflow-y: scroll;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: smooth;
+    }
+
+    .slide {
+      min-height: 100vh;
+      width: 100vw;
+      scroll-snap-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 0 10vw;
+      position: relative;
+    }
+
+    /* Typography Classes */
+    .label {
+      font-size: var(--font-label);
+      font-weight: 500;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-40);
+      margin-bottom: var(--space-md);
+    }
+
+    .title {
+      font-size: var(--font-title);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text-100);
+      line-height: 1.3;
+      max-width: 90%;
+    }
+
+    .subtitle {
+      font-size: var(--font-sub);
+      font-weight: 300;
+      color: var(--text-70);
+      margin-top: var(--space-sm);
+      max-width: 80%;
+    }
+
+    .metric-huge {
+      font-size: var(--font-huge);
+      font-weight: 800;
+      letter-spacing: -0.05em;
+      line-height: 1;
+      color: var(--text-100);
+      /* Jitter 방지: 숫자의 폭과 줄바꿈을 완벽히 통제하여 떨림 현상 차단 */
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      display: flex;
+      align-items: baseline;
+    }
+
+    .counter {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .citation {
+      position: absolute;
+      bottom: var(--space-md);
+      left: 10vw;
+      font-size: var(--font-label);
+      color: var(--text-40);
+      font-weight: 300;
+    }
+
+    /* Animation & Reveal */
+    .fade-up {
+      opacity: 0;
+      transform: translateY(20px);
+      transition: opacity 1s cubic-bezier(0.16, 1, 0.3, 1), transform 1s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    
+    /* Fallback for preview environments: if JS fails, show items */
+    .no-js .fade-up { opacity: 1; transform: translateY(0); }
+    
+    .slide.is-visible .fade-up { opacity: 1; transform: translateY(0); }
+    .delay-1 { transition-delay: 0.15s; }
+    .delay-2 { transition-delay: 0.3s; }
+    .delay-3 { transition-delay: 0.45s; }
+
+    /* Layout Grids */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xl); margin-top: var(--space-lg); align-items: start; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-xl); margin-top: var(--space-lg); align-items: start; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-md); margin-top: var(--space-lg); align-items: start; }
+
+    .content-col {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+    }
+
+    /* Open Border Design (No Boxes) */
+    .open-border-top {
+      border-top: 1px solid var(--border-15);
+      padding-top: var(--space-md);
+    }
+
+    .editorial-quote {
+      border-left: 2px solid var(--text-40);
+      padding-left: var(--space-md);
+      margin-top: var(--space-lg);
+    }
+
+    /* Charts */
+    .h-bar-wrapper { margin-bottom: var(--space-md); width: 100%; }
+    .h-bar-label { display: flex; justify-content: space-between; margin-bottom: var(--space-xs); font-size: var(--font-body); color: var(--text-70); }
+    .h-bar-label span:last-child { color: var(--text-100); font-weight: 500;}
+    .h-bar-track { width: 100%; height: 2px; background-color: var(--track-05); display: flex; }
+    .h-bar-fill { height: 100%; width: 0; transition: width 1.5s cubic-bezier(0.16, 1, 0.3, 1); }
+
+    .v-chart-wrapper { display: flex; justify-content: center; width: 100%; margin-top: var(--space-xl); }
+    .v-chart-container { position: relative; width: 55vw; height: 35vh; border-bottom: 1px solid var(--border-15); background: linear-gradient(to top, rgba(255,255,255,0.03), transparent); margin-bottom: 5vh; }
+    .v-chart-grid-lines { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+    .v-chart-line { width: 100%; border-top: 1px dashed rgba(255,255,255,0.1); position: relative; }
+    .v-chart-line span { position: absolute; left: -5vw; top: -0.8rem; font-size: var(--font-label); color: var(--text-40); text-align: right; width: 4vw; }
+    .v-chart-bars { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; align-items: flex-end; gap: 12vw; }
+    
+    .v-bar-wrapper { position: relative; display: flex; flex-direction: column; align-items: center; width: 12vw; height: 100%; justify-content: flex-end;}
+    .v-bar-value { font-size: var(--font-sub); font-weight: 700; margin-bottom: var(--space-sm); opacity: 0; transition: opacity 0.5s ease 1s; color: var(--text-100); }
+    .slide.is-visible .v-bar-value { opacity: 1; }
+    .v-bar-track { width: 100%; display: flex; align-items: flex-end; background-color: transparent; }
+    .v-bar-fill { width: 100%; height: 0; transition: height 1.5s cubic-bezier(0.16, 1, 0.3, 1); }
+    .v-bar-label { position: absolute; bottom: -5.5rem; width: 15vw; font-size: var(--font-body); color: var(--text-70); text-align: center; font-weight: 300; line-height: 1.4; display: flex; flex-direction: column; align-items: center;}
+
+    /* Refined Lists */
+    ul.zen-list { list-style: none; width: 100%; }
+    ul.zen-list li { 
+      padding: var(--space-sm) 0; 
+      border-bottom: 1px solid var(--border-15); 
+      color: var(--text-70); 
+      display: flex; 
+      justify-content: space-between; 
+      align-items: center;
+      font-size: var(--font-body);
+      font-weight: 300;
+    }
+    ul.zen-list li span:last-child { color: var(--text-100); font-weight: 500; text-align: right; }
+
+    /* Scroll Indicator */
+    .scroll-indicator {
+      position: absolute;
+      bottom: var(--space-lg);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+      opacity: 0.5;
+      animation: pulse 2s infinite;
+    }
+    .scroll-line { width: 1px; height: 30px; background: linear-gradient(to bottom, var(--text-100), transparent); }
+    @keyframes pulse { 0% { opacity: 0.2; transform: translate(-50%, 0); } 50% { opacity: 0.8; transform: translate(-50%, 5px); } 100% { opacity: 0.2; transform: translate(-50%, 0); } }
+  </style>
+</head>
+<body>
+
+  <div class="deck-container">
+
+    <!-- Slide 1: Cover -->
+    <section class="slide is-visible" id="slide1">
+      <div class="fade-up">
+        <div class="label">Executive Analysis</div>
+        <h1 class="title" style="font-size: clamp(3rem, 6vw, 7rem);">AI-Driven Hub</h1>
+        <p class="subtitle" style="color: var(--text-100); font-weight: 400;">개발 규모 · 비용 · ROI 상세 분석 보고서</p>
+      </div>
+      <div class="scroll-indicator fade-up delay-2">
+        <span style="font-size: var(--font-label); letter-spacing: 0.1em; color: var(--text-40);">SCROLL TO EXPLORE</span>
+        <div class="scroll-line"></div>
+      </div>
+      <div class="citation">작성일: 2026-03-27 | 대상: Phase 1 전체 (기획/코드/테스트/인프라)</div>
+    </section>
+
+    <!-- Slide 2: Exec Summary -->
+    <section class="slide" id="slide2">
+      <div class="fade-up">
+        <div class="label">01. Executive Summary</div>
+        <h2 class="title">보수적 산정에도 증명된 압도적 성과</h2>
+      </div>
+      <div class="grid-3">
+        <div class="content-col open-border-top fade-up delay-1">
+          <p class="label">Cost Reduction</p>
+          <h3 class="metric-huge"><span class="counter" data-target="87" data-decimals="0">0</span>%</h3>
+          <p class="subtitle" style="font-size: var(--font-body); margin-top: var(--space-md);">5.6억에서 7,049만 원으로 절감<br>(안정화 리스크 반영)</p>
+        </div>
+        <div class="content-col open-border-top fade-up delay-2">
+          <p class="label">Time to Market</p>
+          <h3 class="metric-huge"><span class="counter" data-target="83" data-decimals="0">0</span>%</h3>
+          <p class="subtitle" style="font-size: var(--font-body); margin-top: var(--space-md);">12개월의 여정을 2개월로 단축<br>(안정화 기간 포함)</p>
+        </div>
+        <div class="content-col open-border-top fade-up delay-3" style="border-color: var(--text-40);">
+          <p class="label" style="color: var(--text-100);">Adjusted ROI</p>
+          <h3 class="metric-huge"><span class="counter" data-target="652" data-decimals="0">0</span>%</h3>
+          <p class="subtitle" style="font-size: var(--font-body); margin-top: var(--space-md);">모든 잠재적 리스크 보정 후 도출된 최종 투자 수익률</p>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §8.3 보정된 결론 및 §9 최종 요약</div>
+    </section>
+
+    <!-- Slide 3: Scale & Complexity -->
+    <section class="slide" id="slide3">
+      <div class="fade-up">
+        <div class="label">02. Project Scale & Complexity</div>
+        <h2 class="title">단순 MVP를 넘어선 엔터프라이즈급 규모</h2>
+      </div>
+      
+      <!-- Top Giant Metric (Separated to fix layout balance) -->
+      <div class="fade-up delay-1" style="margin-top: var(--space-md);">
+        <h3 class="metric-huge" style="font-size: clamp(5rem, 9vw, 11rem); line-height: 0.9;"><span class="counter" data-target="73.5" data-decimals="1">0</span>K</h3>
+        <p class="subtitle" style="margin-top: var(--space-xs); color: var(--text-100); font-weight: 400; font-size: var(--font-body);">총 산출물 코드 라인 수 (기획 문서, 소스코드, 테스트 포함)</p>
+      </div>
+
+      <!-- Bottom Split Details (Perfectly aligned baselines) -->
+      <div class="grid-2 fade-up delay-2" style="margin-top: var(--space-md);">
+        <div class="content-col open-border-top">
+          <p class="label">Detailed Breakdown</p>
+          <ul class="zen-list" style="margin-top: 0;">
+            <li><span>총 파일 수</span> <span>500+ EA</span></li>
+            <li><span>순수 소스코드</span> <span>33,413 Lines</span></li>
+            <li><span>테스트 코드</span> <span>6,618 Lines</span></li>
+            <li><span>AIDLC 기획 문서</span> <span>33,466 Lines</span></li>
+          </ul>
+        </div>
+        <div class="content-col open-border-top">
+          <p class="label">Tech Stack Complexity</p>
+          <div class="h-bar-wrapper" style="margin-top: 0;">
+            <div class="h-bar-label"><span>Frontend <span style="font-size:0.85em; color:var(--text-40)">(React/shadcn)</span></span> <span>21,955 L</span></div>
+            <div class="h-bar-track"><div class="h-bar-fill" data-width="65" style="background-color: var(--text-100);"></div></div>
+          </div>
+          <div class="h-bar-wrapper">
+            <div class="h-bar-label"><span>Backend <span style="font-size:0.85em; color:var(--text-40)">(Java/MyBatis)</span></span> <span>9,436 L</span></div>
+            <div class="h-bar-track"><div class="h-bar-fill" data-width="28" style="background-color: var(--text-70);"></div></div>
+          </div>
+          <div class="h-bar-wrapper">
+            <div class="h-bar-label"><span>Infra <span style="font-size:0.85em; color:var(--text-40)">(Docker/Helm)</span></span> <span>1,758 L</span></div>
+            <div class="h-bar-track"><div class="h-bar-fill" data-width="5" style="background-color: var(--text-40);"></div></div>
+          </div>
+          <div class="h-bar-wrapper" style="margin-bottom: 0;">
+            <div class="h-bar-label"><span>Backend <span style="font-size:0.85em; color:var(--text-40)">(Python)</span></span> <span>264 L</span></div>
+            <div class="h-bar-track"><div class="h-bar-fill" data-width="2" style="background-color: var(--text-40);"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §1.1 코드 규모 및 §1.5 총 산출물</div>
+    </section>
+
+    <!-- Slide 4: Design System -->
+    <section class="slide" id="slide4">
+      <div class="fade-up">
+        <div class="label">03. Smart Resource Allocation</div>
+        <h2 class="title">디자인 시스템 최적화를 통한 기초 비용 절감</h2>
+        <p class="subtitle">사전 구축된 스타터킷의 전략적 활용으로 전통적 구축 방식 대비 60% 효율화 달성</p>
+      </div>
+      <div class="grid-2 fade-up delay-1">
+        <div class="content-col open-border-top">
+          <p class="label">비용 절감 구조 (단위: MD)</p>
+          <ul class="zen-list">
+            <li><span>전통 방식 구축 공수</span> <span>28 MD (~1,820만)</span></li>
+            <li><span style="color: var(--text-100);">스타터킷 절감분</span> <span style="color: var(--text-100);">~60% (~1,090만)</span></li>
+            <li><span>맞춤 커스텀 작업</span> <span>~40% (~730만)</span></li>
+          </ul>
+        </div>
+        <div class="content-col open-border-top">
+          <p class="label">최적화 작업 상세 (4,978 Lines)</p>
+          <ul class="zen-list">
+            <li><span>UI 컴포넌트 커스텀</span> <span>58종 테마 적용</span></li>
+            <li><span>문서화 페이지</span> <span>17개 섹션 구축</span></li>
+            <li><span>인터랙티브 가이드</span> <span>34개 Storybook 작성</span></li>
+            <li><span>상태 및 타입 확장</span> <span>Zustand, Type 적용</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §1.2 디자인 시스템 — 스타터킷 vs 프로젝트 최적화</div>
+    </section>
+
+    <!-- Slide 5: Traditional Bottleneck -->
+    <section class="slide" id="slide5">
+      <div class="fade-up">
+        <div class="label">04. The Traditional Challenge</div>
+        <h2 class="title">기존 SI 및 은행 IT 인력 투입 시의 구조적 병목</h2>
+        <p class="subtitle">총 659 MD (금융권 중급 4인 기준, 약 12개월 소요 예상)</p>
+      </div>
+      
+      <div class="content-col fade-up delay-1" style="margin-top: var(--space-xl);">
+        <p class="label" style="margin-bottom: var(--space-xs);">공수 산정 비례도 (Man-Days)</p>
+        <div class="h-bar-track" style="height: 6px; background-color: transparent;">
+          <div class="h-bar-fill" data-width="35" style="background-color: var(--text-100);" title="기본 공수"></div>
+          <div class="h-bar-fill" data-width="25" style="background-color: var(--text-70);" title="일반 병목"></div>
+          <div class="h-bar-fill" data-width="40" style="background-color: var(--text-40);" title="학습 곡선"></div>
+        </div>
+        
+        <div class="grid-3">
+          <!-- Text-100 Matching -->
+          <div class="content-col open-border-top" style="border-color: var(--text-100);">
+            <h4 style="font-size: var(--font-title); font-weight: 700; color: var(--text-100);">231 MD</h4>
+            <p class="subtitle" style="font-size: var(--font-body); margin-top: auto; padding-top: var(--space-sm);">기본 개발 공수<br>(이상적 상황)</p>
+          </div>
+          <!-- Text-70 Matching -->
+          <div class="content-col open-border-top" style="border-color: var(--text-70);">
+            <h4 style="font-size: var(--font-title); font-weight: 700; color: var(--text-70);">+162 MD</h4>
+            <p class="subtitle" style="font-size: var(--font-body); margin-top: auto; padding-top: var(--space-sm);">통합, 리뷰 및 배포<br>프로세스 병목</p>
+          </div>
+          <!-- Text-40 Matching -->
+          <div class="content-col open-border-top" style="border-color: var(--text-40);">
+            <h4 style="font-size: var(--font-title); font-weight: 700; color: var(--text-40);">+266 MD</h4>
+            <p class="subtitle" style="font-size: var(--font-body); margin-top: auto; padding-top: var(--space-sm);">비전문가의 새로운<br>기술 스택 학습 곡선</p>
+          </div>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §3. 전통적 개발 방식 산정 및 §4. 은행 IT 시나리오</div>
+    </section>
+
+    <!-- Slide 6: The Hackathon -->
+    <section class="slide" id="slide6">
+      <div class="fade-up">
+        <div class="label">05. The AI-Driven Approach</div>
+        <h2 class="title">AI 에이전트 주도 해커톤 실제 성과</h2>
+        <p class="subtitle">3.5일간 진행된 극도로 압축된 몰입형 개발 워크샵의 기록</p>
+      </div>
+      
+      <div class="grid-4 fade-up delay-1">
+        <div class="content-col open-border-top">
+          <p class="label">Duration</p>
+          <div style="display: flex; align-items: baseline;">
+            <h3 class="metric-huge" style="font-size: var(--font-title);">3.5</h3>
+            <span style="font-size: var(--font-body); font-weight:300; margin-left: var(--space-xs); color: var(--text-70);">Days</span>
+          </div>
+        </div>
+        <div class="content-col open-border-top">
+          <p class="label">Contributors</p>
+          <div style="display: flex; align-items: baseline;">
+            <h3 class="metric-huge" style="font-size: var(--font-title);">10</h3>
+            <span style="font-size: var(--font-body); font-weight:300; margin-left: var(--space-xs); color: var(--text-70);">People</span>
+          </div>
+        </div>
+        <div class="content-col open-border-top">
+          <p class="label">Commits</p>
+          <h3 class="metric-huge counter" data-target="223" data-decimals="0" style="font-size: var(--font-title);">0</h3>
+        </div>
+        <div class="content-col open-border-top" style="border-color: var(--text-100);">
+          <p class="label" style="color: var(--text-100);">Total Cost</p>
+          <div style="display: flex; align-items: baseline;">
+            <h3 class="metric-huge" style="font-size: var(--font-title); color: var(--text-100);">1,449</h3>
+            <span style="font-size: var(--font-body); font-weight:300; margin-left: var(--space-xs); color: var(--text-100);">만원</span>
+          </div>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §2. 실제 개발 이력 및 §5. AI 지원 개발 비용 산정</div>
+    </section>
+
+    <!-- Slide 7: Cost Visualization -->
+    <section class="slide" id="slide7" style="text-align: center;">
+      <div class="fade-up" style="display: flex; flex-direction: column; align-items: center; margin-bottom: 2vh;">
+        <div class="label">06. Cost Comparison</div>
+        <h2 class="title" style="max-width: 100%;">소프트웨어 개발 비용 구조의 파괴</h2>
+      </div>
+
+      <div class="v-chart-wrapper fade-up delay-1">
+        <div class="v-chart-container">
+          <!-- Background Grid Lines & Legends -->
+          <div class="v-chart-grid-lines">
+            <div class="v-chart-line"><span>5.6억</span></div>
+            <div class="v-chart-line"><span>4.2억</span></div>
+            <div class="v-chart-line"><span>2.8억</span></div>
+            <div class="v-chart-line"><span>1.4억</span></div>
+            <div class="v-chart-line" style="border-top: none;"></div>
+          </div>
+          
+          <!-- Chart Bars -->
+          <div class="v-chart-bars">
+            <!-- Traditional Cost -->
+            <div class="v-bar-wrapper">
+              <div class="v-bar-value" style="color: var(--text-70);">5.6 억</div>
+              <div class="v-bar-track" style="height: 100%;">
+                <div class="v-bar-fill" data-height="100" style="background-color: var(--text-40);"></div>
+              </div>
+              <div class="v-bar-label">전통적 SI 방식<br><span style="font-size: 0.9em; color:var(--text-40);">(12개월)</span></div>
+            </div>
+
+            <!-- AI Raw Cost -->
+            <div class="v-bar-wrapper">
+              <div class="v-bar-value" style="color: var(--text-100);">1,449 만</div>
+              <div class="v-bar-track" style="height: 100%;">
+                <div class="v-bar-fill" data-height="2.5" style="background-color: var(--text-100);"></div>
+              </div>
+              <div class="v-bar-label" style="color: var(--text-100);">해커톤 순수 비용<br><span style="font-size: 0.9em; color:var(--text-40);">(3.5일)</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §6.1 비용 비교 (97.3% 비용 절감률)</div>
+    </section>
+
+    <!-- Slide 8: Productivity Multipliers -->
+    <section class="slide" id="slide8">
+      <div class="fade-up">
+        <div class="label">07. Productivity KPIs</div>
+        <h2 class="title">전례 없는 차원의 생산성 증폭</h2>
+      </div>
+
+      <div class="grid-3">
+        <div class="content-col open-border-top fade-up delay-1">
+          <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-sm);">
+            <p class="label" style="margin: 0; color: var(--text-100);">코드 생산량</p>
+            <span style="font-size: var(--font-label); color: var(--text-40);">전통: 60 LOC/MD</span>
+          </div>
+          <div style="display: flex; align-items: baseline;">
+            <h3 class="metric-huge counter" data-target="40" style="font-size: var(--font-huge);">0</h3>
+            <span style="font-size: var(--font-sub); margin-left: var(--space-xs); color: var(--text-70); font-weight: 300;">배</span>
+          </div>
+          <p class="subtitle" style="font-size: var(--font-body); margin-top: var(--space-sm);">~9,450 LOC / 일</p>
+        </div>
+
+        <div class="content-col open-border-top fade-up delay-2">
+          <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-sm);">
+            <p class="label" style="margin: 0; color: var(--text-100);">기능 완성 속도</p>
+            <span style="font-size: var(--font-label); color: var(--text-40);">전통: 0.5 API/일</span>
+          </div>
+          <div style="display: flex; align-items: baseline;">
+            <h3 class="metric-huge counter" data-target="50" style="font-size: var(--font-huge);">0</h3>
+            <span style="font-size: var(--font-sub); margin-left: var(--space-xs); color: var(--text-70); font-weight: 300;">배</span>
+          </div>
+          <p class="subtitle" style="font-size: var(--font-body); margin-top: var(--space-sm);">~25 API / 일</p>
+        </div>
+
+        <div class="content-col open-border-top fade-up delay-3">
+          <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-sm);">
+            <p class="label" style="margin: 0; color: var(--text-100);">문서 생산량</p>
+            <span style="font-size: var(--font-label); color: var(--text-40);">전통: 3 Pg/일</span>
+          </div>
+          <div style="display: flex; align-items: baseline;">
+            <h3 class="metric-huge counter" data-target="13" style="font-size: var(--font-huge);">0</h3>
+            <span style="font-size: var(--font-sub); margin-left: var(--space-xs); color: var(--text-70); font-weight: 300;">배</span>
+          </div>
+          <p class="subtitle" style="font-size: var(--font-body); margin-top: var(--space-sm);">~40 페이지 / 일</p>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §7.1 생산성 KPI (업계 평균 50~80 LOC/MD 기준 부합성 검증 완료)</div>
+    </section>
+
+    <!-- Slide 9: Quality & Architecture -->
+    <section class="slide" id="slide9">
+      <div class="fade-up">
+        <div class="label">08. Quality Assurance</div>
+        <h2 class="title">개발 속도가 품질을 결코 희생하지 않음의 증명</h2>
+        <p class="subtitle">119개의 방대한 테스트 파일과 모던 아키텍처 패턴의 즉각적인 자동 적용</p>
+      </div>
+
+      <div class="grid-2 fade-up delay-1">
+        <div class="content-col open-border-top">
+          <p class="label" style="color: var(--text-100);">자동화된 품질 확보 (7.2 KPI)</p>
+          <ul class="zen-list">
+            <li><span>테스트 커버리지</span> <span>Unit/E2E 6,618줄 적용</span></li>
+            <li><span>코드 일관성</span> <span>ESLint 및 Prettier 강제 통일</span></li>
+            <li><span>타입 안전성</span> <span>TypeScript 100% 엄격 적용</span></li>
+            <li><span>보안 패턴</span> <span>JWT 및 Redis 세션 기반 구성</span></li>
+          </ul>
+        </div>
+        <div class="content-col open-border-top">
+          <p class="label" style="color: var(--text-100);">모던 아키텍처 도입 (7.3 KPI)</p>
+          <ul class="zen-list">
+            <li><span>상태/API 관리</span> <span>Zustand, TanStack Query</span></li>
+            <li><span>실시간 통신</span> <span>useSSE 훅을 통한 캡슐화 완료</span></li>
+            <li><span>접근성 및 디자인</span> <span>시맨틱 마크업, 다크모드 지원</span></li>
+            <li><span>컴포넌트 문서화</span> <span>Storybook 68개 스토리 구축</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="citation">출처: 분석 보고서 §1.3 테스트 규모 및 §7.2, §7.3 아키텍처/품질 KPI</div>
+    </section>
+
+    <!-- Slide 10: Conclusion (The Zen Split Finale) -->
+    <section class="slide" id="slide10">
+      <div class="fade-up">
+        <div class="label">09. Final Verdict</div>
+        <h2 class="title">가장 보수적인 잣대로 검증한 미래</h2>
+      </div>
+
+      <!-- Perfect Editorial Split purely using negative space (V3 Style) -->
+      <div class="grid-2 fade-up delay-1" style="margin-top: var(--space-xl); align-items: center; gap: var(--space-xl);">
+        
+        <!-- Left: The Risk & Adjustment -->
+        <div class="content-col">
+          <div class="editorial-quote" style="margin-top: 0; padding-left: var(--space-md); border-left-color: var(--border-15);">
+            <p style="font-size: var(--font-body); line-height: 1.8; color: var(--text-70); font-weight: 300;">
+              AI 생성 코드의 프로덕션 환경 미검증 리스크를 적극 수용하여, 금융권 중급 인력 2인이 2개월간 추가로 수행할 <span style="color: var(--text-100); font-weight: 500;">안정화 및 보안 검증 비용(5,600만 원)</span>을 보수적으로 더해 산정하였습니다.<br><br>
+              이러한 가혹한 페널티를 부여하고도<br>도출된 결과가 우측의 지표입니다.
+            </p>
+          </div>
+        </div>
+
+        <!-- Right: The Adjusted ROI & Final Statement -->
+        <div class="content-col">
+          <p class="label" style="margin-bottom: var(--space-xs); color: var(--text-100);">Adjusted Final ROI</p>
+          <h3 class="metric-huge" style="font-size: clamp(6rem, 10vw, 12rem);">
+            <span class="counter" data-target="652" data-decimals="0" data-duration="2000">0</span>
+            <span style="font-size: clamp(2.5rem, 4vw, 5rem); font-weight: 800; margin-left: var(--space-xs); color: var(--text-100);">%</span>
+          </h3>
+          <p style="margin-top: var(--space-md); font-size: var(--font-sub); color: var(--text-100); font-weight: 400; letter-spacing: -0.02em; line-height: 1.5;">
+            모든 잠재적 리스크를 수용하고도 증명된 사실,<br>
+            <span style="border-bottom: 2px solid var(--border-15); padding-bottom: 0.3rem;">AI 주도 개발은 비즈니스 경쟁력을 위한 필수불가결한 선택입니다.</span>
+          </p>
+        </div>
+
+      </div>
+      <div class="citation">출처: 분석 보고서 §8. 리스크 및 한계점(공정한 비교) 및 §8.3 보정된 결론</div>
+    </section>
+
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      // --- Animation Logic ---
+      function animateValue(obj, start, end, duration, decimals) {
+        let startTimestamp = null;
+        const step = (timestamp) => {
+          if (!startTimestamp) startTimestamp = timestamp;
+          const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+          
+          const easeOut = 1 - Math.pow(1 - progress, 4);
+          const current = (easeOut * (end - start) + start);
+          
+          if (decimals > 0) {
+            obj.innerHTML = current.toFixed(decimals);
+          } else {
+            obj.innerHTML = Math.floor(current).toLocaleString('ko-KR');
+          }
+
+          if (progress < 1) {
+            window.requestAnimationFrame(step);
+          } else {
+            if (decimals > 0) {
+              obj.innerHTML = end.toFixed(decimals);
+            } else {
+              obj.innerHTML = end.toLocaleString('ko-KR');
+            }
+          }
+        };
+        window.requestAnimationFrame(step);
+      }
+
+      setTimeout(() => {
+        document.querySelector('#slide1').classList.add('is-visible');
+      }, 100);
+
+      const observerOptions = {
+        root: document.querySelector('.deck-container'),
+        threshold: 0.3 // 30%만 보여도 애니메이션 실행
+      };
+
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+
+            // Counters
+            const counters = entry.target.querySelectorAll('.counter');
+            counters.forEach(counter => {
+              if (!counter.classList.contains('animated')) {
+                const target = parseFloat(counter.getAttribute('data-target'));
+                const decimals = parseInt(counter.getAttribute('data-decimals') || "0");
+                const duration = parseInt(counter.getAttribute('data-duration') || "1500");
+                animateValue(counter, 0, target, duration, decimals);
+                counter.classList.add('animated');
+              }
+            });
+
+            // H-Bars
+            const hBars = entry.target.querySelectorAll('.h-bar-fill');
+            hBars.forEach(bar => {
+              const width = bar.getAttribute('data-width');
+              setTimeout(() => { bar.style.width = width + '%'; }, 300);
+            });
+
+            // V-Bars
+            const vBars = entry.target.querySelectorAll('.v-bar-fill');
+            vBars.forEach(bar => {
+              const height = bar.getAttribute('data-height');
+              setTimeout(() => { bar.style.height = height + '%'; }, 300);
+            });
+          }
+        });
+      }, observerOptions);
+
+      document.querySelectorAll('.slide').forEach(slide => {
+        observer.observe(slide);
+      });
+    });
+  </script>
+</body>
+</html>
