@@ -1,19 +1,77 @@
 #!/bin/bash
 # cluster.sh — Phase 2: Cluster file signatures into pattern groups
-# Takes signature report (from signature-fe.sh or signature-be.sh) and groups by pattern dimensions.
-# Usage: ./cluster.sh <signature-report-file> [--type=fe|be]
+# Takes one or more signature reports and groups by pattern dimensions.
+#
+# Usage:
+#   ./cluster.sh <signature-report-file> [--type=fe|be]              # Single file
+#   ./cluster.sh <file1> <file2> <file3> [--type=fe|be]              # Multiple files (merged)
+#   ./cluster.sh --dir <analysis-dir> [--type=fe|be]                 # All sig-*.md files in a directory
+#
 # Output: Cluster report to stdout
 
 set -euo pipefail
 
-REPORT_FILE="${1:?Usage: cluster.sh <signature-report-file> [--type=fe|be]}"
 FILE_TYPE="auto"
+REPORT_FILES=()
+SCAN_DIR=""
 
+# Parse arguments
 for arg in "$@"; do
   case "$arg" in
     --type=*) FILE_TYPE="${arg#--type=}" ;;
+    --dir=*) SCAN_DIR="${arg#--dir=}" ;;
+    --dir) ;; # handled by next iteration
+    *)
+      # Check if previous arg was --dir
+      if [ -n "$SCAN_DIR" ] && [ "$SCAN_DIR" = "__pending__" ]; then
+        SCAN_DIR="$arg"
+      elif [ -f "$arg" ]; then
+        REPORT_FILES+=("$arg")
+      fi
+      ;;
   esac
 done
+
+# Handle --dir <value> pattern
+ARGS=("$@")
+for ((i=0; i<${#ARGS[@]}; i++)); do
+  if [ "${ARGS[$i]}" = "--dir" ] && [ $((i+1)) -lt ${#ARGS[@]} ]; then
+    SCAN_DIR="${ARGS[$((i+1))]}"
+  fi
+done
+
+# If --dir specified, find all sig-*.md files in that directory
+if [ -n "$SCAN_DIR" ] && [ -d "$SCAN_DIR" ]; then
+  while IFS= read -r f; do
+    REPORT_FILES+=("$f")
+  done < <(find "$SCAN_DIR" -name "sig-*.md" -type f 2>/dev/null | sort)
+fi
+
+# Validate we have at least one file
+if [ ${#REPORT_FILES[@]} -eq 0 ]; then
+  # Try first positional arg
+  FIRST_ARG="${1:-}"
+  if [ -f "$FIRST_ARG" ]; then
+    REPORT_FILES=("$FIRST_ARG")
+  else
+    echo "ERROR: No report files found." >&2
+    echo "Usage: cluster.sh <file> [--type=fe|be]" >&2
+    echo "       cluster.sh --dir <analysis-dir> [--type=fe|be]" >&2
+    exit 1
+  fi
+fi
+
+# Merge all report files into a single temp file for processing
+MERGED_FILE=$(mktemp /tmp/cluster-merged-XXXXXX.md)
+trap 'rm -f "$MERGED_FILE"' EXIT
+
+for f in "${REPORT_FILES[@]}"; do
+  cat "$f" >> "$MERGED_FILE"
+  echo "" >> "$MERGED_FILE"
+done
+
+# For backward compatibility, set REPORT_FILE to merged file
+REPORT_FILE="$MERGED_FILE"
 
 # Auto-detect type from report content
 if [ "$FILE_TYPE" = "auto" ]; then
@@ -27,7 +85,7 @@ if [ "$FILE_TYPE" = "auto" ]; then
   fi
 fi
 
-echo "--- Clustering $FILE_TYPE signatures..." >&2
+echo "--- Clustering $FILE_TYPE signatures from ${#REPORT_FILES[@]} file(s)..." >&2
 
 # ============================================================
 # Helper: Extract dimension values from signature report

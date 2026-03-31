@@ -212,6 +212,41 @@
 
 ---
 
+### Q10: 대규모 프로젝트(1000+파일)에서 분할 분석이 제대로 동작하는가?
+
+**질문자**: 사용자
+**답변자**: Claude
+
+**문제**:
+기존 구현에서 대규모 프로젝트 분할 처리의 4가지 결함 발견:
+1. 자동 분할 메커니즘 없음 (사용자가 수동으로 하위 디렉토리 지정 필요)
+2. `cluster.sh`가 단일 파일만 입력 가능 (분할 결과 병합 불가)
+3. 분할 결과를 연결하는 인덱스 파일 없음
+4. 오케스트레이터의 분할 워크플로우가 구체적이지 않음
+
+**해결**:
+- `signature-fe.sh`에 `--split --outdir` 모드 추가: FE 소스 루트의 하위 디렉토리별로 자동 분할, `_index-fe.md` 인덱스 생성
+- `signature-be.sh`에 `--split --outdir` 모드 추가: 아키텍처 레이어별로 자동 분할, `_index-be.md` 인덱스 생성
+- `cluster.sh`에 다중 파일 입력(`file1 file2`) 및 디렉토리 스캔(`--dir`) 지원 추가
+- 오케스트레이터에 Strategy A/B 분기 + 토큰 예산 결정 트리 추가
+- GUIDE.md에 분할 모드 사용법 문서화
+
+**분할 후 파일 구조**:
+```
+.claude/.analysis/
+├── _index-fe.md           ← 인덱스 (각 파일의 토큰 추정치 포함)
+├── sig-fe-views.md        ← 디렉토리별 분할
+├── sig-fe-components.md
+├── _index-be.md           ← 인덱스
+├── sig-be-controller.md   ← 레이어별 분할
+├── sig-be-service.md
+└── ...
+```
+
+**합의**: 채택
+
+---
+
 ## 미결 사항
 
 - [ ] 실제 Vue.js + Spring Boot 프로젝트에서 end-to-end 테스트

@@ -94,7 +94,14 @@ bash scripts/scan/skeleton.sh /path/to/project
 모든 Vue/TypeScript/JavaScript 파일에서 **코드 내용이 아닌 구조적 시그니처**를 추출합니다.
 
 ```bash
-bash scripts/scan/signature-fe.sh /path/to/project [하위디렉토리]
+# 기본: 전체 스캔 → stdout
+bash scripts/scan/signature-fe.sh /path/to/project
+
+# 특정 하위 디렉토리만 스캔
+bash scripts/scan/signature-fe.sh /path/to/project src/views
+
+# 대규모 프로젝트: 자동 분할 모드 (디렉토리별 개별 .md 파일 생성)
+bash scripts/scan/signature-fe.sh /path/to/project --split --outdir /path/to/project/.claude/.analysis
 ```
 
 **Vue 파일에서 추출하는 항목**:
@@ -116,11 +123,21 @@ bash scripts/scan/signature-fe.sh /path/to/project [하위디렉토리]
 
 **출력**: 파일별 시그니처 리포트 (~30-70k 토큰)
 
-**팁**: 프로젝트가 매우 큰 경우, 두 번째 인자로 하위 디렉토리를 지정하여 범위를 좁힐 수 있습니다.
+**대규모 프로젝트 팁**:
+
+`--split` 모드를 사용하면 소스 루트(`src/`)의 하위 디렉토리별로 개별 `.md` 파일이 자동 생성됩니다:
 
 ```bash
-bash scripts/scan/signature-fe.sh /path/to/project src/views
+bash scripts/scan/signature-fe.sh /path/to/project --split --outdir .claude/.analysis
+# 생성되는 파일:
+#   .claude/.analysis/_index-fe.md          ← 인덱스 (파일 목록 + 토큰 추정치)
+#   .claude/.analysis/sig-fe-views.md       ← views 디렉토리 시그니처
+#   .claude/.analysis/sig-fe-components.md  ← components 디렉토리 시그니처
+#   .claude/.analysis/sig-fe-stores.md      ← stores 디렉토리 시그니처
+#   ...
 ```
+
+인덱스 파일(`_index-fe.md`)에는 각 파일의 토큰 추정치가 포함되어 있어, 오케스트레이터가 토큰 예산 내에서 **필요한 파일만 선택적으로 로드**할 수 있습니다.
 
 ---
 
@@ -129,7 +146,14 @@ bash scripts/scan/signature-fe.sh /path/to/project src/views
 모든 Java 파일에서 **어노테이션, 클래스 선언, 메서드 시그니처**를 추출합니다.
 
 ```bash
-bash scripts/scan/signature-be.sh /path/to/project [--layer=controller|service|repository|entity|mapper|all]
+# 기본: 전체 스캔 → stdout
+bash scripts/scan/signature-be.sh /path/to/project
+
+# 특정 레이어만 스캔
+bash scripts/scan/signature-be.sh /path/to/project --layer=controller
+
+# 대규모 프로젝트: 자동 분할 모드 (레이어별 개별 .md 파일 생성)
+bash scripts/scan/signature-be.sh /path/to/project --split --outdir /path/to/project/.claude/.analysis
 ```
 
 **추출 항목**:
@@ -156,6 +180,20 @@ bash scripts/scan/signature-be.sh /path/to/project --layer=controller
 bash scripts/scan/signature-be.sh /path/to/project --layer=service
 ```
 
+**`--split` 모드**: 레이어별로 개별 `.md` 파일이 자동 생성됩니다:
+
+```bash
+bash scripts/scan/signature-be.sh /path/to/project --split --outdir .claude/.analysis
+# 생성되는 파일:
+#   .claude/.analysis/_index-be.md          ← 인덱스 (파일 목록 + 토큰 추정치)
+#   .claude/.analysis/sig-be-controller.md  ← Controller 시그니처
+#   .claude/.analysis/sig-be-service.md     ← Service 시그니처
+#   .claude/.analysis/sig-be-repository.md  ← Repository 시그니처
+#   .claude/.analysis/sig-be-entity.md      ← Entity 시그니처
+#   .claude/.analysis/sig-be-dto.md         ← DTO 시그니처
+#   .claude/.analysis/sig-be-other.md       ← 미분류 파일
+```
+
 **출력**: 파일별 시그니처 리포트 (~40-80k 토큰)
 
 ---
@@ -165,7 +203,14 @@ bash scripts/scan/signature-be.sh /path/to/project --layer=service
 시그니처 리포트를 입력받아 **패턴별로 그룹화**합니다. 이 스크립트가 "표준 없는 SI 프로젝트" 문제를 해결하는 핵심입니다.
 
 ```bash
+# 단일 파일 입력
 bash scripts/scan/cluster.sh <시그니처-리포트-파일> [--type=fe|be]
+
+# 다중 파일 입력 (분할 스캔 결과를 합쳐서 클러스터링)
+bash scripts/scan/cluster.sh sig-fe-views.md sig-fe-components.md --type=fe
+
+# 디렉토리 내 모든 sig-*.md 파일을 자동 수집하여 클러스터링
+bash scripts/scan/cluster.sh --dir .claude/.analysis --type=fe
 ```
 
 **FE 클러스터링 차원**:

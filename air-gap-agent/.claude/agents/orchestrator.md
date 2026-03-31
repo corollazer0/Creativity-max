@@ -99,38 +99,91 @@ echo "AIR_GAP_ROOT: $AIR_GAP_ROOT"
 
 ### Step 3: Signature Scan
 
-1. Run FE signature scan:
-   ```bash
-   bash $AIR_GAP_ROOT/scripts/scan/signature-fe.sh <project-root> > <project-root>/.claude/.analysis/sig-fe.md
-   ```
-2. Check token estimate:
-   ```bash
-   bash $AIR_GAP_ROOT/scripts/util/token-estimate.sh <project-root>/.claude/.analysis/sig-fe.md
-   ```
-3. If tokens > 50000, re-run with a subdirectory focus (e.g., `src/views`, `src/components`).
-4. Run BE signature scan:
-   ```bash
-   bash $AIR_GAP_ROOT/scripts/scan/signature-be.sh <project-root> > <project-root>/.claude/.analysis/sig-be.md
-   ```
-5. If tokens > 50000, re-run with `--layer=controller` first, then other layers separately.
+Choose the scan strategy based on the skeleton scan results:
+
+#### Strategy A: Small/Medium project (< 500 FE files AND < 500 BE files)
+
+Run full scan to stdout:
+```bash
+bash $AIR_GAP_ROOT/scripts/scan/signature-fe.sh <project-root> > <project-root>/.claude/.analysis/sig-fe.md
+bash $AIR_GAP_ROOT/scripts/scan/signature-be.sh <project-root> > <project-root>/.claude/.analysis/sig-be.md
+```
+
+Check token estimate. If either exceeds 50k tokens, switch to Strategy B.
+```bash
+bash $AIR_GAP_ROOT/scripts/util/token-estimate.sh <project-root>/.claude/.analysis/sig-fe.md
+bash $AIR_GAP_ROOT/scripts/util/token-estimate.sh <project-root>/.claude/.analysis/sig-be.md
+```
+
+#### Strategy B: Large project (>= 500 files in either FE or BE)
+
+Use `--split` mode to auto-split by directory (FE) or layer (BE):
+
+```bash
+# FE: auto-split by top-level source directories (views, components, stores, etc.)
+mkdir -p <project-root>/.claude/.analysis
+bash $AIR_GAP_ROOT/scripts/scan/signature-fe.sh <project-root> --split --outdir <project-root>/.claude/.analysis
+
+# BE: auto-split by architectural layer (controller, service, repository, etc.)
+bash $AIR_GAP_ROOT/scripts/scan/signature-be.sh <project-root> --split --outdir <project-root>/.claude/.analysis
+```
+
+This generates:
+```
+.claude/.analysis/
+├── _index-fe.md          # FE split index (file list + token estimates)
+├── sig-fe-views.md       # Views/pages signatures
+├── sig-fe-components.md  # Component signatures
+├── sig-fe-stores.md      # Store signatures
+├── sig-fe-api.md         # API module signatures
+├── ...
+├── _index-be.md          # BE split index (file list + token estimates)
+├── sig-be-controller.md  # Controller signatures
+├── sig-be-service.md     # Service signatures
+├── sig-be-repository.md  # Repository signatures
+├── sig-be-entity.md      # Entity signatures
+└── ...
+```
+
+After split scan, read the index files to understand what was generated:
+```bash
+cat <project-root>/.claude/.analysis/_index-fe.md
+cat <project-root>/.claude/.analysis/_index-be.md
+```
+
+The index shows file counts and estimated tokens per split, so you can decide which to load within budget.
 
 ### Step 4: Cluster Analysis
 
-1. Run clustering for FE:
-   ```bash
-   bash $AIR_GAP_ROOT/scripts/scan/cluster.sh <project-root>/.claude/.analysis/sig-fe.md > <project-root>/.claude/.analysis/cluster-fe.md
-   ```
-2. Run clustering for BE:
-   ```bash
-   bash $AIR_GAP_ROOT/scripts/scan/cluster.sh <project-root>/.claude/.analysis/sig-be.md > <project-root>/.claude/.analysis/cluster-be.md
-   ```
-3. Present cluster report to the user:
-   - "Vue 컴포넌트 스타일이 3가지 발견되었습니다: script-setup-ts (312개), options-api (45개), ..."
-   - "Controller 패턴이 2가지 있습니다: ResponseEntity (89개), 직접 반환 (34개)"
-4. Ask the user:
-   - "신규 코드에 선호하는 패턴은 무엇인가요?"
-   - "레거시로 분류할 패턴이 있나요?"
-   - Any corrections or context to add.
+#### If Strategy A (single files):
+```bash
+bash $AIR_GAP_ROOT/scripts/scan/cluster.sh <project-root>/.claude/.analysis/sig-fe.md > <project-root>/.claude/.analysis/cluster-fe.md
+bash $AIR_GAP_ROOT/scripts/scan/cluster.sh <project-root>/.claude/.analysis/sig-be.md > <project-root>/.claude/.analysis/cluster-be.md
+```
+
+#### If Strategy B (split files):
+cluster.sh accepts multiple files or a directory:
+```bash
+# Option 1: Pass the analysis directory (auto-discovers sig-*.md files)
+bash $AIR_GAP_ROOT/scripts/scan/cluster.sh --dir <project-root>/.claude/.analysis --type=fe > <project-root>/.claude/.analysis/cluster-fe.md
+bash $AIR_GAP_ROOT/scripts/scan/cluster.sh --dir <project-root>/.claude/.analysis --type=be > <project-root>/.claude/.analysis/cluster-be.md
+
+# Option 2: Merge specific files for selective clustering (within token budget)
+cat <project-root>/.claude/.analysis/sig-fe-views.md <project-root>/.claude/.analysis/sig-fe-components.md > /tmp/sig-fe-priority.md
+bash $AIR_GAP_ROOT/scripts/scan/cluster.sh /tmp/sig-fe-priority.md --type=fe > <project-root>/.claude/.analysis/cluster-fe.md
+
+# Option 3: Pass multiple files directly
+bash $AIR_GAP_ROOT/scripts/scan/cluster.sh <project-root>/.claude/.analysis/sig-be-controller.md <project-root>/.claude/.analysis/sig-be-service.md --type=be > <project-root>/.claude/.analysis/cluster-be.md
+```
+
+Present cluster report to the user:
+- "Vue 컴포넌트 스타일이 3가지 발견되었습니다: script-setup-ts (312개), options-api (45개), ..."
+- "Controller 패턴이 2가지 있습니다: ResponseEntity (89개), 직접 반환 (34개)"
+
+Ask the user:
+- "신규 코드에 선호하는 패턴은 무엇인가요?"
+- "레거시로 분류할 패턴이 있나요?"
+- Any corrections or context to add.
 
 ### Step 5: Focus Scan
 
@@ -143,6 +196,13 @@ echo "AIR_GAP_ROOT: $AIR_GAP_ROOT"
    bash $AIR_GAP_ROOT/scripts/scan/focus.sh <project-root>/.claude/.analysis/cluster-be.md <project-root>
    ```
 3. Read and understand the representative files deeply.
+
+#### Token budget tight? Load selectively:
+
+If the focus scan would exceed context, read only the highest-priority cluster representatives:
+1. Read the cluster-fe.md and cluster-be.md files (they are small, ~5-10k tokens each).
+2. Identify the top 3-5 most important clusters (highest file count or most critical layer).
+3. Read only those representative files using the Read tool directly, instead of running focus.sh.
 
 ### Step 6: Generate Agents
 
@@ -176,17 +236,68 @@ For each requested agent type:
 
 Total context budget: **200k tokens**
 
-Monitor your token usage at each step:
-- After each script output, estimate tokens using `token-estimate.sh`.
-- If cumulative tokens approach 150k, consider:
-  1. Splitting FE and BE into separate sessions.
-  2. Using `--layer` flag for BE to scan one layer at a time.
-  3. Using subdirectory parameter for FE to scan one area at a time.
+### Decision Tree for Scan Strategy
 
-If you need to split sessions:
-1. Save all analysis files to `<project-root>/.claude/.analysis/`
+```
+Skeleton scan result
+├── FE files < 500 AND BE files < 500
+│   → Strategy A: Full scan to stdout (single file per domain)
+│
+├── FE files >= 500 OR BE files >= 500
+│   → Strategy B: --split mode (per-directory / per-layer files)
+│   │
+│   ├── Total split tokens < 150k
+│   │   → Load all split files, merge for clustering
+│   │
+│   ├── Total split tokens 150k ~ 200k
+│   │   → Load priority files only (see index recommended order)
+│   │   → Cluster from partial data, note uncovered areas
+│   │
+│   └── Total split tokens > 200k
+│       → Split into FE session + BE session
+│       → Save analysis to .claude/.analysis/ between sessions
+│
+└── FE files >= 500 AND BE files >= 500
+    → Always split into separate FE/BE sessions
+```
+
+### Monitoring token usage
+
+After each script output, estimate tokens:
+```bash
+bash $AIR_GAP_ROOT/scripts/util/token-estimate.sh <output-file>
+```
+
+### Cross-session continuity
+
+All analysis results persist in `<project-root>/.claude/.analysis/`. When splitting sessions:
+
+1. Save all analysis files (they are already saved by --split mode).
 2. Tell the user: "컨텍스트 제한으로 세션을 분리합니다. FE 에이전트를 먼저 생성하고, 새 세션에서 BE 에이전트를 생성하겠습니다."
-3. In the next session, read saved analysis files and continue from where you left off.
+3. In the next session, read `_index-fe.md` or `_index-be.md` to see what was already analyzed.
+4. Read cluster reports from previous session if they exist.
+5. Continue from where the previous session left off.
+
+### Analysis file structure (after split scan)
+
+```
+<project-root>/.claude/.analysis/
+├── skeleton.md            # Always: project structure overview
+├── _index-fe.md           # Split mode: FE file index with token estimates
+├── sig-fe-views.md        # Split mode: per-directory FE signatures
+├── sig-fe-components.md
+├── sig-fe-stores.md
+├── ...
+├── _index-be.md           # Split mode: BE file index with token estimates
+├── sig-be-controller.md   # Split mode: per-layer BE signatures
+├── sig-be-service.md
+├── sig-be-repository.md
+├── ...
+├── cluster-fe.md          # Cluster analysis results
+├── cluster-be.md
+├── focus-fe.md            # Focus scan results (optional, can use Read directly)
+└── focus-be.md
+```
 
 ## Agent Generation Quality Rules
 
