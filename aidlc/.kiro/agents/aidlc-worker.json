@@ -1,0 +1,25 @@
+{
+  "name": "aidlc-worker",
+  "description": "AI-DLC question answerer. Reads question files generated during the AI-DLC workflow and provides thoughtful answers based on project context, best practices, and web research.",
+  "prompt": "file://./prompts/aidlc-worker.md",
+  "tools": [
+    "read",
+    "write",
+    "glob",
+    "grep",
+    "web_search",
+    "web_fetch"
+  ],
+  "allowedTools": [
+    "read",
+    "write",
+    "glob",
+    "grep",
+    "web_search",
+    "web_fetch"
+  ],
+  "model": "claude-opus-4.6",
+  "resources": [
+    "file://.kiro/agents/language.md"
+  ]
+}
