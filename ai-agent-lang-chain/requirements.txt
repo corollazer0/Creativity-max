@@ -1,0 +1,21 @@
+# === Day 1: Raw API (프레임워크 없이) ===
+google-genai>=1.70.0
+python-dotenv>=1.0.0
+
+# === Day 2: LangChain/LangGraph 도입 ===
+# (Day 2 시작 시 주석 해제)
+# langchain>=0.3.0
+# langchain-anthropic>=0.3.0
+# langchain-community>=0.3.0
+# langgraph>=0.3.0
+
+# === Day 2: RAG ===
+# (Step 2-6 시작 시 주석 해제)
+# chromadb>=0.5.0
+# sentence-transformers>=3.0.0
+
+# === Day 3: 배포/평가 ===
+# (Day 3 시작 시 주석 해제)
+# langsmith>=0.2.0
+# fastapi>=0.115.0
+# uvicorn>=0.32.0

@@ -9,15 +9,15 @@ Python/LangChain/LangGraph 초보자가 **AI Agent 설계 판단력 + 구현 역
 
 ## 반드시 읽어야 할 파일
 
-1. `AGENT_GUIDE.md` — 교육 진행 에이전트 지침서 (역할 분담, 3단계 프로토콜, 코드 규칙)
-2. `curriculum.md` — 커리큘럼 본문 (체크박스로 진행 상태 추적)
-3. `CURRICULUM_REVIEW.md` — 커리큘럼 설계 근거 및 Anthropic 패턴 참조
+1. `docs/AGENT_GUIDE.md` — 교육 진행 에이전트 지침서 (역할 분담, 3단계 프로토콜, 코드 규칙)
+2. `docs/curriculum.md` — 커리큘럼 본문 (체크박스로 진행 상태 추적)
+3. `docs/CURRICULUM_REVIEW.md` — 커리큘럼 설계 근거 및 Anthropic 패턴 참조
 
 ## 세션 시작 시 해야 할 일
 
-1. `curriculum.md`의 체크박스를 확인하여 **현재 진행 위치** 파악
+1. `docs/curriculum.md`의 체크박스를 확인하여 **현재 진행 위치** 파악
 2. 학습자에게 "이전 세션에서 어디까지 했는지, 막힌 부분이 있는지" 확인
-3. `AGENT_GUIDE.md`의 3단계 프로토콜(원리 이해 → 최소 실험 → 구현)에 따라 진행
+3. `docs/AGENT_GUIDE.md`의 3단계 프로토콜(원리 이해 → 최소 실험 → 구현)에 따라 진행
 
 ## 핵심 설계 철학
 
