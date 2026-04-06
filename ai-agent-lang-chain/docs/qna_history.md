@@ -248,3 +248,22 @@ Agent                → 서브 에이전트 실행
 ```
 
 Claude Code의 구조 = LLM(Claude) + 도구들 + while 루프 → 우리가 만드는 Agent와 동일한 구조.
+
+---
+
+## Step 1-4: Context Engineering
+
+### Q25. Few-shot과 Zero-shot의 차이는?
+
+"shot" = 예시의 개수.
+
+```
+Zero-shot: 예시 0개. 지시만 줌. "JSON으로 출력해"
+One-shot:  예시 1개. "이렇게 해줘" + 샘플 1개
+Few-shot:  예시 2~5개. 여러 샘플 제공
+```
+
+비유: Zero-shot = "이력서 써와", Few-shot = "이력서 써와, 여기 샘플 줄게"
+
+실무에서는 Few-shot이 거의 항상 더 좋음.
+특히 JSON 등 구조화된 출력, 약한 모델(GLM-4.7)에서 효과적.
