@@ -194,3 +194,23 @@ day1/step1_1_raw_api/
 ```
 
 대화 내용은 휘발되므로, 핵심 내용은 반드시 파일로 남김.
+
+### Q20. Gemini 2.5 Flash 과금되는 거 맞아? 55원이 청구됐는데?
+
+**billing account가 연결되어 있으면 무료 한도 초과 시 과금 가능.**
+
+- AI Studio 키 + billing 미연결 → 한도 초과 시 에러 (과금 불가)
+- AI Studio 키 + billing 연결 → 한도 초과 시 과금됨
+
+하지만 55원($0.04) 수준이면 이 과정 전체를 해도 $1 미만.
+Google Cloud 무료 크레딧($20~30)이 있으면 그것에서 차감됨.
+
+무료 한도 (billing 연결과 무관):
+- Gemini 2.5 Flash: 10 req/min, 250 req/day
+- Gemini 2.5 Pro: 5 req/min, 100 req/day
+- Gemini 2.5 Flash-Lite: 15 req/min, 1,000 req/day
+
+### Q21. Google Cloud 크레딧 잔액 확인 방법?
+
+https://console.cloud.google.com/billing → 결제 계정 클릭 → "크레딧(Credits)" 탭.
+또는 직접: https://console.cloud.google.com/billing/credits
