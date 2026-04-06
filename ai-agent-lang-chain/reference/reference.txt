@@ -1,0 +1,151 @@
+Point 1. LangGraph & 인프라 완벽 이해
+
+- LangChain과 LangGraph 사용법을 풍부한 실습과 함께 학습합니다.
+- 중간 결과 추적을 위한 LangSmith와 에이전트 배포를 위한 LangGraph Cloud까지 함께 다룹니다.
+
+Point 2. 실제 시나리오 기반의 Agent 구축
+
+- 스스로 결과를 판단하는 Agentic RAG부터 멀티 에이전트 협업까지 다룹니다.
+- 웹 검색, 데이터 분석, 자동 평가 등 현업에서 즉시 쓰이는 필수 시나리오를 구성합니다.
+
+Point 3. MCP를 통한 외부 도구 및 데이터 연결
+
+- 최신 Model Context Protocol(MCP)을 활용하여 LLM을 로컬 데이터 및 외부 툴과 즉시 연결합니다.
+- 로컬 MCP 서버 구축부터 공개 MCP를 활용한 에이전트 확장까지 구현해봅니다.
+
+3일 완성 Deep-Dive 커리큘럼
+🚀 Day 1. LLM Agent 기초 및 MCP 연결
+✅ ReAct 에이전트 구현
+✅ Tool Calling 메커니즘
+✅ 로컬 MCP 서버 구축 및 연결 실습
+🚀 Day 2. LangGraph 디자인 패턴 및 심화
+✅ Agentic Workflow(Fan-in/out, Routing)
+✅ Human-in-the-Loop
+✅ Multi-Agent 구조 설계
+🚀 Day 3. Agent 배포 및 종합 프로젝트
+✅ LangSmith 배포, 성능 평가 메트릭 구축
+✅ [프로젝트] Deep Research Agent 만들기
+
+과정목차
+1 일차
+Introduction
+LLM Agent와 Context Engineering 소개
+
+09:00 ~ 10:00
+1 일차
+LLM API와 LangChain
+대표적 LLM API 사용법
+
+10:00 ~ 11:00
+1 일차
+LLM Tool과 Agent의 이해
+LLM의 Tool Calling 메커니즘과 Agent의 작동 방식
+
+11:00 ~ 12:00
+1 일차
+다양한 형태의 LLM Agent 구조
+LLM Agent의 구현 패턴 이해
+- LangChain ReAct 에이전트 구현하기
+
+13:00 ~ 14:00
+1 일차
+ReAct Agent 심화
+System Prompt와 Context Engineering 최적화
+
+14:00 ~ 15:00
+1 일차
+Model Context Protocol
+Model Context Protocol의 전반적 구조 이해
+- LangChain Tool VS Model Context Protocol
+
+15:00 ~ 16:00
+1 일차
+LLM과 MCP 연결하기
+Smithery/Claude/Cursor 등의 MCP 연결 방법
+- 공개 MCP와 LLM 연결하기
+
+16:00 ~ 17:00
+1 일차
+로컬 MCP 서버 구축하고 연결하기
+Streamable-HTTP 방식의 로컬 MCP 서버 만들기
+- MCP React Agent
+
+17:00 ~ 18:00
+2 일차
+LangGraph 기초
+LangGraph 소개와 작동 원리
+- LangSmith/LangFuse 등의 관리 기능 연결하기
+
+09:00 ~ 10:00
+2 일차
+대표적 LangGraph 디자인 패턴 이해하기
+Fan-in/Fan-out, Routing 구조의 Agentic Workflow 만들기
+
+10:00 ~ 11:00
+2 일차
+대표적 LangGraph 디자인 패턴 이해하기 (2)
+Map-Reduce, Evaluator/Optimizer 구조의 Agentic Workflow 만들기
+
+11:00 ~ 12:00
+2 일차
+LangGraph로 LLM Agent 어플리케이션 만들기
+Multi-Source Corrective RAG 만들기
+
+13:00 ~ 14:00
+2 일차
+LLM Agent의 Memory 구조
+LangGraph의 메모리 구조 이해하기
+- Memory 역할의 MCP Tool
+
+14:00 ~ 15:00
+2 일차
+Human-in-the-Loop
+LLM Agent의 Human-in-the-Loop 구조
+
+15:00 ~ 16:00
+2 일차
+Multi LLM Agent
+다양한 Multi Agent 구조 구현하기
+
+16:00 ~ 17:00
+Multi Agent의 Context 최적화하기
+
+17:00 ~ 18:00
+3 일차
+오픈 소스 모델을 이용한 Agent 구성
+HuggingFace 오픈 모델을 활용한 Agent 구현하기
+
+09:00 ~ 10:00
+3 일차
+LLM Agent Deploy
+LangSmith를 이용해 LLM Agent 배포하기
+
+10:00 ~ 11:00
+3 일차
+LLM Agent의 성능 평가
+LLM Agent 성능 평가 메트릭 소개
+
+11:00 ~ 12:00
+Agent 성능 평가 데이터 구성하기
+- 평가 결과 모니터링 및 분석하기
+
+13:00 ~ 14:00
+3 일차
+최신 LLM Agent 프레임워크 소개
+APO, A2A, Agent Builder 등의 최신 기술 소개
+
+14:00 ~ 15:00
+3 일차
+[복습 프로젝트] Deep Research Agent 만들기
+Agent Workflow 구성하기
+LLM 모델과 사용 MCP 설정하기
+
+15:00 ~ 16:00
+LangGraph를 이용한 Agentic Workflow 구성하기
+Multi Agent 구조 활용하기
+
+16:00 ~ 17:00
+구성한 Agent의 성능 평가하기
+- 성능 개선 방안 적용하기
+
+17:00 ~ 18:00
