@@ -88,12 +88,12 @@ Anthropic 공식 원칙:
 
 ### Step 0. 환경 세팅 (30분)
 
-- [ ] Python 3.11+ 설치 확인
-- [ ] 프로젝트 venv 생성 및 활성화
-- [ ] 기본 패키지 설치 (anthropic, openai, python-dotenv)
-- [ ] `.env` 파일 생성 및 API 키 설정
-- [ ] `.gitignore`에 `.env` 추가
-- [ ] 첫 LLM API 호출 테스트 (Hello World)
+- [x] Python 3.11+ 설치 확인 (3.12.1)
+- [x] 프로젝트 venv 생성 및 활성화
+- [x] 기본 패키지 설치 (google-genai, python-dotenv, mcp)
+- [x] `.env` 파일 생성 및 API 키 설정 (Google Gemini API)
+- [x] `.gitignore`에 `.env` 추가
+- [x] 첫 LLM API 호출 테스트 (Hello World)
 
 **주의**: Day 1에서는 LangChain/LangGraph를 설치하지 않습니다. 의도적입니다.
 
@@ -104,11 +104,11 @@ Anthropic 공식 원칙:
 **목표**: 프레임워크 없이 LLM이 어떻게 동작하는지 체감
 
 **학습 내용**:
-- [ ] LLM의 본질 — "똑똑한 텍스트 완성기", 스스로 행동하지 않는다
-- [ ] 토큰, 온도, 시스템 프롬프트가 출력에 미치는 영향 직접 실험
-- [ ] 컨텍스트 윈도우의 물리적 한계 체감
-- [ ] 비용 구조 — 입력 토큰 vs 출력 토큰 가격, 모델별 비교
-- [ ] 폐쇄망 관점: 오픈소스 모델(GLM-4.7)은 OpenAI 호환 API로 동일하게 호출
+- [x] LLM의 본질 — "똑똑한 텍스트 완성기", 스스로 행동하지 않는다
+- [x] 토큰, 온도, 시스템 프롬프트가 출력에 미치는 영향 직접 실험
+- [x] 컨텍스트 윈도우의 물리적 한계 체감
+- [x] 비용 구조 — 입력 토큰 vs 출력 토큰 가격, 모델별 비교
+- [x] 폐쇄망 관점: 오픈소스 모델(GLM-4.7)은 OpenAI 호환 API로 동일하게 호출
 
 **실습**: 같은 질문을 온도 0 vs 1로, 시스템 프롬프트 유무로 비교 실험
 
@@ -119,11 +119,11 @@ Anthropic 공식 원칙:
 **목표**: Tool Calling의 내부 동작을 프레임워크 없이 이해
 
 **학습 내용**:
-- [ ] LLM 응답의 tool_use JSON을 직접 까보기
-- [ ] 핵심 개념: "LLM은 실행하지 않는다, 도구 호출을 요청할 뿐이다"
-- [ ] Tool 설명(description)이 성능에 미치는 영향 — 같은 도구, 다른 description으로 실험
-- [ ] Tool 스키마 설계가 Agent 성능의 50%를 결정한다
-- [ ] 폐쇄망 관점: 오픈소스 모델의 Tool Calling 지원 수준은 모델마다 다름. 미지원 시 프롬프트로 시뮬레이션하는 방법
+- [x] LLM 응답의 tool_use JSON을 직접 까보기
+- [x] 핵심 개념: "LLM은 실행하지 않는다, 도구 호출을 요청할 뿐이다"
+- [x] Tool 설명(description)이 성능에 미치는 영향 — 같은 도구, 다른 description으로 실험
+- [x] Tool 스키마 설계가 Agent 성능의 50%를 결정한다
+- [x] 폐쇄망 관점: 오픈소스 모델의 Tool Calling 지원 수준은 모델마다 다름. 미지원 시 프롬프트로 시뮬레이션하는 방법
 
 **의도적 실패**: 모호한 Tool description → LLM이 잘못된 도구 선택하는 모습 관찰
 
@@ -136,11 +136,11 @@ Anthropic 공식 원칙:
 **목표**: 프레임워크 없이 Agent 루프를 직접 만들어 본질적으로 이해
 
 **학습 내용**:
-- [ ] Agent의 본질: **while 루프 + LLM 판단 + Tool 실행**
-- [ ] ReAct 패턴: Reasoning → Action → Observation이 이 루프 그 자체
-- [ ] 무한 루프 방지: max_iterations의 필요성
-- [ ] 모든 Agent 프레임워크는 이 루프를 예쁘게 포장한 것
-- [ ] 폐쇄망 관점: 이 루프는 어떤 모델, 어떤 환경에서든 동일하게 적용
+- [x] Agent의 본질: **while 루프 + LLM 판단 + Tool 실행**
+- [x] ReAct 패턴: Reasoning → Action → Observation이 이 루프 그 자체
+- [x] 무한 루프 방지: max_iterations의 필요성
+- [x] 모든 Agent 프레임워크는 이 루프를 예쁘게 포장한 것
+- [x] 폐쇄망 관점: 이 루프는 어떤 모델, 어떤 환경에서든 동일하게 적용
 
 **의도적 실패**: max_iterations 없이 → Agent 무한 루프 체험
 
@@ -153,14 +153,14 @@ Anthropic 공식 원칙:
 **목표**: 프롬프트 엔지니어링을 넘어선 Context Engineering
 
 **학습 내용**:
-- [ ] Context Engineering = LLM에 넣는 모든 정보의 설계
+- [x] Context Engineering = LLM에 넣는 모든 정보의 설계
   - System Prompt, 대화 이력, Tool 결과, 검색 결과, 예시, 제약조건
-- [ ] System Prompt 변형 → 같은 Agent의 행동이 어떻게 바뀌는가
-- [ ] Anthropic Tool 설계 원칙:
+- [x] System Prompt 변형 → 같은 Agent의 행동이 어떻게 바뀌는가
+- [x] Anthropic Tool 설계 원칙:
   - 포맷은 모델이 자연스럽게 접했을 형태와 가깝게
   - 절대 경로 사용, 예시/엣지케이스 문서화
   - Tool description에 프롬프트 엔지니어링 수준의 노력
-- [ ] 폐쇄망 관점: 약한 모델일수록 Context 설계가 결정적. 한 글자 차이로 결과가 달라짐
+- [x] 폐쇄망 관점: 약한 모델일수록 Context 설계가 결정적. 한 글자 차이로 결과가 달라짐
 
 **실습**: 같은 Agent에 다른 System Prompt + Tool description → 결과 비교
 
@@ -171,12 +171,12 @@ Anthropic 공식 원칙:
 **목표**: "언제 Agent이고, 언제 Workflow인가" 판단력 확보
 
 **학습 내용**:
-- [ ] Workflow: 코드가 흐름을 결정 (if/else, 고정 파이프라인)
-- [ ] Agent: LLM이 흐름을 결정 (동적 판단, 자율 도구 선택)
-- [ ] Anthropic 공식 입장: 대부분의 실무 문제는 Workflow로 충분
-- [ ] Agent가 적합한 경우: 입력이 예측 불가능하고 복잡한 판단이 필요할 때
-- [ ] 복잡성 비용: Agent는 지연시간, API 비용, 디버깅 난이도를 모두 증가시킨다
-- [ ] 폐쇄망 관점: 약한 모델에서는 Workflow가 더 안정적. Agent는 강한 모델에서 빛남
+- [x] Workflow: 코드가 흐름을 결정 (if/else, 고정 파이프라인)
+- [x] Agent: LLM이 흐름을 결정 (동적 판단, 자율 도구 선택)
+- [x] Anthropic 공식 입장: 대부분의 실무 문제는 Workflow로 충분
+- [x] Agent가 적합한 경우: 입력이 예측 불가능하고 복잡한 판단이 필요할 때
+- [x] 복잡성 비용: Agent는 지연시간, API 비용, 디버깅 난이도를 모두 증가시킨다
+- [x] 폐쇄망 관점: 약한 모델에서는 Workflow가 더 안정적. Agent는 강한 모델에서 빛남
 
 **실습**: 같은 문제를 Workflow와 Agent 두 가지로 구현 → 비교
 
@@ -187,14 +187,14 @@ Anthropic 공식 원칙:
 **목표**: MCP가 해결하는 문제를 이해하고, 직접 MCP 서버를 구축
 
 **학습 내용**:
-- [ ] MCP가 해결하는 문제: N개 LLM × M개 도구 = N×M → MCP로 N+M 축소
-- [ ] MCP 아키텍처: Host → Client → Server
-- [ ] MCP의 3가지 기능: Tools, Resources, Prompts
-- [ ] LangChain Tool vs MCP의 근본 차이
+- [x] MCP가 해결하는 문제: N개 LLM × M개 도구 = N×M → MCP로 N+M 축소
+- [x] MCP 아키텍처: Host → Client → Server
+- [x] MCP의 3가지 기능: Tools, Resources, Prompts
+- [x] LangChain Tool vs MCP의 근본 차이
   - Tool: 앱 내부에서만 사용 가능한 함수 정의
   - MCP: 어떤 앱에서든 연결 가능한 표준 프로토콜
-- [ ] 전송 방식: stdio vs SSE vs Streamable-HTTP
-- [ ] 폐쇄망 관점: MCP는 모델과 무관한 표준. GLM-4.7에도 연결 가능. 사내 시스템 연결의 표준화 수단
+- [x] 전송 방식: stdio vs SSE vs Streamable-HTTP
+- [x] 폐쇄망 관점: MCP는 모델과 무관한 표준. GLM-4.7에도 연결 가능. 사내 시스템 연결의 표준화 수단
 
 **실습 1**: 동일한 기능을 LangChain Tool vs MCP로 비교 구현
 **실습 2**: 나만의 MCP 서버 구축 (Streamable-HTTP) → Agent에서 호출
