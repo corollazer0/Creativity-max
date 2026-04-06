@@ -214,3 +214,37 @@ Google Cloud 무료 크레딧($20~30)이 있으면 그것에서 차감됨.
 
 https://console.cloud.google.com/billing → 결제 계정 클릭 → "크레딧(Credits)" 탭.
 또는 직접: https://console.cloud.google.com/billing/credits
+
+### Q22. Tool 정의는 설명서인데, 실제 함수는 어디에?
+
+Tool/FunctionDeclaration은 LLM에게 보여주는 "설명서(스키마)"일 뿐.
+실제 함수는 우리가 별도로 만들어야 함.
+
+```
+설명서: FunctionDeclaration(name="get_stock_price", description="...")
+실행:   우리 코드의 if/elif 블록 또는 실제 API 호출 함수
+```
+
+LLM은 description만 보고 "이 도구를 이 인자로 호출해줘"라고 JSON 응답을 보냄.
+
+### Q23. Tool을 실행하는 건 Claude Code인가, Python 프로그램인가?
+
+**상황에 따라 다름.** "누가 실행하는가"는 Agent를 만든 사람이 결정.
+
+- 우리 실습: 우리 Python 코드가 실행 (if/elif 블록)
+- Claude Code CLI: Claude Code에 내장된 도구가 실행 (Read, Edit, Bash 등)
+- 사내 서비스: 우리가 만든 서버(FastAPI 등)가 실행
+
+### Q24. Claude Code CLI에 내장된 도구가 많은가?
+
+네. Claude Code CLI 자체가 Agent이며, 지금 이 대화에서 쓰이는 것들이 전부 도구:
+
+```
+Read, Write, Edit    → 파일 조작
+Bash                 → 터미널 명령 실행
+Glob, Grep           → 파일/코드 검색
+WebFetch, WebSearch  → 웹 접근
+Agent                → 서브 에이전트 실행
+```
+
+Claude Code의 구조 = LLM(Claude) + 도구들 + while 루프 → 우리가 만드는 Agent와 동일한 구조.
