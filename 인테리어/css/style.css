@@ -307,3 +307,41 @@ div.row { cursor: pointer; }
 #toast button { color: var(--toast-acc); font-weight: 700; min-height: 44px; margin: -10px -8px -10px 0; padding: 0 8px; }
 .sw { display: flex; gap: 10px; margin-top: 4px; } .sw button { flex: 1; min-height: 64px; border-radius: 14px; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .sw button.on { box-shadow: inset 0 0 0 2px var(--ink); color: var(--ink); } .sw i { width: 22px; height: 22px; border-radius: 50%; }
+
+/* 도구·공정표 맞추기·견적 비교·사진·인쇄 */
+.tools { padding: 4px 16px; } .tools button { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px; width: 100%; padding: 14px 0; border-bottom: 1px solid var(--line); min-height: 60px; }
+.tools button:last-child { border: 0; } .tools small { grid-column: 1; } .tools .go { grid-row: 1 / span 2; grid-column: 2; font-size: 16px; }
+.ar { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; } .ar:last-child { border: 0; }
+.ar-h { display: flex; align-items: center; gap: 4px; } .ar-h b { flex: 1; font-size: 15px; }
+.ar-f { display: grid; grid-template-columns: 1.6fr 1fr; gap: 10px; }
+input.auto { color: var(--mut); }
+.ar.cf input[type=date] { border-color: var(--warn); }
+.vd { border-bottom: 1px solid var(--line); padding-bottom: 10px; } .vd:last-child { border: 0; } .vd .row { border: 0; }
+.vd.picked { background: var(--brand-soft); margin: 0 -16px; padding: 0 16px 10px; }
+.vi-t { margin-top: 0 !important; justify-content: flex-start; padding-left: 0; color: var(--brass-text) !important; min-height: 44px; }
+.vi { margin-bottom: 6px; }
+.qt-wrap { padding: 0; overflow-x: auto; }
+.qt { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.qt th, .qt td { padding: 10px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.qt th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); font-weight: 600; box-shadow: 1px 0 0 var(--line); white-space: normal; min-width: 124px; }
+.qt thead th { font-size: 12.5px; color: var(--ink-2); font-weight: 650; }
+.qt .min { color: var(--brass-text); font-weight: 700; } .qt .miss { color: var(--warn); font-weight: 600; background: var(--warn-bg); }
+.qt .tot th, .qt .tot td { font-weight: 700; font-size: 15px; border-bottom: 0; border-top: 1.5px solid var(--ink); }
+.phs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.ph { width: 72px; height: 72px; border-radius: 12px; overflow: hidden; background: var(--sunken); flex: none; }
+.ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ph.add { display: grid; place-items: center; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; box-shadow: inset 0 0 0 1.5px var(--line-2); background: none; padding: 6px; }
+#viewer:empty { display: none; }
+.pv { position: fixed; inset: 0; z-index: 60; background: rgba(10,13,18,.94); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.pv img { max-width: 100%; max-height: calc(100% - 80px); border-radius: 8px; object-fit: contain; }
+.pv-b { display: flex; gap: 10px; }
+.paper small { margin-bottom: 8px; }
+.pt { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 6px 0 8px; }
+.pt th, .pt td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.pt th { font-size: 12.5px; color: var(--ink-2); } .pt .cr td { font-weight: 700; }
+.alert .btn.small { margin: 8px 0 0; background: var(--surface); }
+@media print {
+  .top, .nav, .noprint, #toast, #sheet, #viewer { display: none !important; }
+  body { background: #fff; padding: 0; } main { max-width: none; padding: 0; } h1 { font-size: 18px; }
+  .card { box-shadow: none; padding: 0; } .pt { font-size: 11.5pt; } .pt tr { break-inside: avoid; }
+}

@@ -30,4 +30,12 @@ const st = base(); st.customTasks = [{ id: 'x1', name: '커튼', dur: 1, deps: [
 const c = E.schedule(st, DATA); assert(c.byId.b_finish.deps.some(([d]) => d === 'x1'));
 const min = E.schedule(pick(base(), { demo: 'min', sash: 'none', plumb: 'none', bath: 'none', kitchen: 'none', floor: 'none', wall: 'none', door: 'none', light: 'min', balcony: 'none', jungmun: 'no', storage: 'none' }), DATA);
 assert(min.margin > 10, '최소 범위');
+// 업체 공정표 맞추기: 시작일 지정, 공정 제외, 선후행 편집
+let a = base(); a.tasks = { b_carp: { fix: '2027-01-21' } };
+let ra = E.schedule(a, DATA); assert.strictEqual(E.n2d(ra.byId.b_carp.es), '2027-01-21'); assert(ra.byId.b_film.es > ra.byId.b_carp.ef && ra.end > r.end);
+a = base(); a.tasks = { b_carp: { fix: '2027-01-12' } }; ra = E.schedule(a, DATA); assert(ra.byId.b_carp.conflict.includes('b_sash'), '선행보다 이른 지정은 충돌 표시');
+a = base(); a.tasks = { b_film: { skip: true } }; ra = E.schedule(a, DATA); assert(!ra.byId.b_film && ra.skipped.some((x) => x.id === 'b_film') && ra.byId.b_wall.deps.some(([d]) => d === 'b_carp'));
+a = base(); a.tasks = { b_elec2: { depAdd: ['b_floor'] }, b_wall: { depDel: ['b_tile'] } }; ra = E.schedule(a, DATA);
+assert(ra.byId.b_elec2.es > ra.byId.b_floor.ef && !ra.byId.b_wall.deps.some(([d]) => d === 'b_tile'));
+a = base(); a.tasks = { b_demo: { depAdd: ['b_carp'] } }; assert(E.schedule(a, DATA).tasks.length > 20, '순환이 생겨도 계산은 계속');
 console.log('OK');

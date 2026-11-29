@@ -1,0 +1,39 @@
+# 우리집 인테리어 PM — nginx 설정 예시 (정적 파일만 서빙, 백엔드 없음)
+# 사용: sudo cp nginx.conf.example /etc/nginx/conf.d/interior-pm.conf  (Ubuntu는 sites-available 에 두고 sites-enabled 로 링크해도 됨)
+#       server_name 을 내 도메인 또는 서버 IP로 바꾼 뒤  sudo nginx -t && sudo systemctl reload nginx
+server {
+    listen 80;
+    listen [::]:80;                     # 서버에 IPv6가 없어 nginx -t 가 실패하면 이 줄을 지우세요
+    server_name example.com;            # ← 도메인 또는 공인 IP로 교체
+    root /var/www/interior-pm;          # deploy.sh 의 WEB_ROOT 와 같아야 함
+    index index.html;
+    charset utf-8;
+
+    # 파일명에 버전이 없으므로 매번 서버에 변경 여부를 확인하게 한다 (pull 후 바로 반영됨, 바뀌지 않았으면 304)
+    expires -1;
+
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "no-referrer" always;
+    # 스크립트는 자체 파일만 허용. 글꼴(Pretendard)은 jsDelivr, 사진은 기기 안의 blob 만 사용.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' blob: data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+    location ~ /\. {                    # .git 등 숨김 파일 차단
+        deny all;
+    }
+
+    # (선택) 가족만 쓰도록 비밀번호를 걸려면:
+    #   sudo apt install apache2-utils  또는  sudo dnf install httpd-tools
+    #   sudo htpasswd -c /etc/nginx/.interior-pm.htpasswd 아이디
+    # 아래 두 줄의 주석을 풀고 reload
+    # auth_basic "Interior PM";
+    # auth_basic_user_file /etc/nginx/.interior-pm.htpasswd;
+}
+# HTTPS: 도메인을 연결한 뒤  sudo certbot --nginx -d example.com  을 실행하면 이 파일에 443 설정이 자동으로 추가됩니다.
