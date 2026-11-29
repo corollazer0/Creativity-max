@@ -360,3 +360,6 @@ body.locked { overflow: hidden; } body.locked main, body.locked .nav, body.locke
 .lnk { color: var(--brass-text); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
 a.btn { text-decoration: none; }
 .mat .row { border-bottom: 1px solid var(--line); }
+/* 역할 분배: 목록 안에서 바로 담당자 고르기 */
+.row-end.as select { width: 132px; min-height: 40px; padding: 8px 10px; font-size: 14px; }
+.form2 > .btn { align-self: end; }

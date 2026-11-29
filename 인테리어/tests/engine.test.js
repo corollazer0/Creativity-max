@@ -53,4 +53,12 @@ assert.deepStrictEqual(mg.vendors, [{ id: 'v1', name: 'A', picked: true, memo: '
 assert.strictEqual(mg.contract, 5000);
 assert.deepStrictEqual(M(b0, b0, theirs), theirs); assert.deepStrictEqual(M(b0, mine, b0), mine);
 assert.strictEqual(M({ x: 1 }, { x: 2 }, { x: 3 }).x, 2, '같은 값을 둘 다 바꾸면 내 것');
+// 담당자: 두 기기가 동시에 사람을 추가·지정해도 합쳐진다
+const ob = { members: [{ id: 'm1', name: '나' }], tasks: { p_scope: { owner: 'm1' } } };
+const oa = { members: [{ id: 'm1', name: '나' }, { id: 'm2', name: '아내' }], tasks: { p_scope: { owner: 'm1' }, p_move: { owner: 'm2' } } };
+const oc = { members: [{ id: 'm1', name: '나' }, { id: 'm3', name: '어머니' }], tasks: { p_scope: { owner: 'm1' }, p_notice: { owner: 'm3' } } };
+const om = M(ob, oa, oc);
+assert.deepStrictEqual(om.members.map((m) => m.id).sort(), ['m1', 'm2', 'm3'], '구성원 추가 병합');
+assert.strictEqual(om.tasks.p_move.owner, 'm2'); assert.strictEqual(om.tasks.p_notice.owner, 'm3');
+assert.deepStrictEqual(M({}, { members: [{ id: 'm1', name: 'A' }] }, { members: [{ id: 'm2', name: 'B' }] }).members.length, 2, '처음 만든 목록끼리도 병합');
 console.log('OK');

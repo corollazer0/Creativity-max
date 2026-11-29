@@ -40,7 +40,7 @@
 
   // ── 상태 ──
   const fresh = () => ({ v: 1, created: todayStr(), lastExport: '', introDone: false, planStart: todayStr() < '2027-01-11' ? todayStr() : '2027-01-11', buildStart: '2027-01-11', deadline: '2027-02-04', moveDate: '2027-02-05',
-    satWork: true, sunWork: false, budgetCap: 0, contract: 0, decisions: {}, tasks: {}, materials: {}, checks: {}, vendors: [], payments: [], logs: [], customTasks: [] });
+    satWork: true, sunWork: false, budgetCap: 0, contract: 0, decisions: {}, tasks: {}, materials: {}, checks: {}, vendors: [], payments: [], logs: [], customTasks: [], members: [] });
   let mem = null, storageOk = true, shared = false;
   function load() {
     try { const raw = localStorage.getItem(KEY); if (raw) return Object.assign(fresh(), JSON.parse(raw)); } catch (e) { storageOk = false; }
@@ -118,6 +118,15 @@
   }
   const recOf = (d) => { const r = surveyRecs()[d.id]; return r ? r[0] : (d.opts.find((o) => o.rec) || {}).id; };
   const vendorOf = (id) => state.vendors.find((v) => v.id === (state.tasks[id] || {}).vendor);
+  // 할 일 담당자: 함께하는 사람(members)은 {id, name} 목록이라 여러 기기에서 동시에 추가해도 합쳐진다. 공정별 담당은 tasks[id].owner(사람 id)
+  const memberOf = (id) => (state.members || []).find((m) => m.id === (state.tasks[id] || {}).owner);
+  const personal = (t) => /나/.test(t.who || ''); // 우리 쪽이 직접 해야 하는 일('나', '나+업체'). 나머지는 업체 작업이고 담당자는 확인·연락을 맡는다
+  const unassigned = (t) => !memberOf(t.id) && t.status !== 'done';
+  const workBy = (t) => (vendorOf(t.id) ? vendorOf(t.id).name : /업체/.test(t.who || '') ? '업체' : '');
+  const whoTxt = (t) => [memberOf(t.id) ? memberOf(t.id).name : personal(t) ? '담당 미지정' : '', workBy(t)].filter(Boolean).join(' · ');
+  const whoHtml = (t) => [memberOf(t.id) ? esc(memberOf(t.id).name) : personal(t) ? '<span class="bad">담당 미지정</span>' : '', esc(workBy(t))].filter(Boolean).join(' · ');
+  const ownerSel = (t) => { const m = memberOf(t.id); return `<select data-c="towner" data-id="${t.id}" aria-label="${esc(t.name)} 담당자"><option value="">${personal(t) ? '담당 미지정' : '지정 안 함'}</option>${(state.members || []).map((x) => `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__new">+ 새 사람 추가</option></select>`; };
+  const ensureMe = () => { const n = ME(); if (!n || shared) return false; const ms = (state.members = state.members || []); if (ms.some((m) => m.name === n)) return false; ms.push({ id: uid(), name: n }); return true; };
   const by = (x) => (x && x.by ? ` · ${esc(x.by)}` : '');
   const marginTxt = (m) => (m >= 0 ? `여유 ${m}일` : `${-m}일 초과`);
   const marginCls = (m) => (m < 0 ? 'bad' : m <= 2 ? 'warn' : 'good');
@@ -146,6 +155,8 @@
     if (state.budgetCap && state.contract && state.contract + changes() > state.budgetCap) a.push(['bad', `계약 총액과 추가·변경 합계(${won(state.contract + changes())})가 예산 상한(${won(state.budgetCap)})을 넘었습니다.`]);
     const cf = S.tasks.filter((x) => x.conflict && x.conflict.length);
     if (cf.length) a.push(['warn', `지정한 시작일이 앞 공정과 겹칩니다: ${cf.map((x) => esc(x.name)).join(', ')}`]);
+    const un = S.tasks.filter((x) => personal(x) && unassigned(x));
+    if (un.length) a.push([un.some((x) => x.es - t <= 7) ? 'warn' : 'info', `담당자가 정해지지 않은 할 일 <b>${un.length}건</b> — 더보기 › 역할 분배에서 나눠 맡으세요.`]);
     const open = state.logs.filter((l) => l.type === 'issue' && !l.done).length;
     if (open) a.push(['info', `미해결 하자·이슈 ${open}건`]);
     return a;
@@ -153,7 +164,7 @@
   function taskRow(t, extra) {
     const lab = { todo: '예정', doing: '진행 중', done: '완료' };
     return `<div class="row" role="button" tabindex="0" data-a="task" data-id="${t.id}"><button class="st-btn" data-a="cycle" data-id="${t.id}" aria-label="${esc(t.name)} 상태: ${lab[t.status]}. 눌러서 변경"><span class="st ${t.status}"></span></button>
-      <span class="row-main"><b>${esc(t.name)}</b><small>${vendorOf(t.id) ? esc(vendorOf(t.id).name) : esc(t.who)}${extra || ''}</small></span>
+      <span class="row-main"><b>${esc(t.name)}</b><small>${whoHtml(t)}${extra || ''}</small></span>
       <span class="row-end"><b>${fd(t.es)}</b>${t.critical && t.status !== 'done' ? '<small class="bad">늦으면 안 됨</small>' : `<small>${t.status === 'todo' ? t.dur + '일' : lab[t.status]}</small>`}</span></div>`;
   }
   function nextAction() {
@@ -194,6 +205,9 @@
     ${al.length ? `<h2>확인이 필요해요<small>${al.length}</small></h2><div class="card alerts">${al.map(([c, m]) => `<div class="al ${c}"><i></i><p>${m}</p></div>`).join('')}</div>` : ''}
     <h2>지금 챙길 일</h2>
     <div class="card list">${now.length ? now.map((x) => taskRow(x, x.status === 'todo' ? ` · 늦어도 ${fd(x.ls)}까지 시작` : '')).join('') : '<p class="empty">오늘 기준으로 챙길 일이 없습니다.</p>'}</div>
+${(() => { const me = (state.members || []).find((m) => m.name === ME()); if (!me) return '';
+      const my = S.tasks.filter((x) => (state.tasks[x.id] || {}).owner === me.id && x.status !== 'done').sort((a, b) => a.es - b.es); if (!my.length) return '';
+      return `<h2>내가 맡은 일<small>${my.length}</small></h2><div class="card list">${my.slice(0, 5).map((x) => taskRow(x)).join('')}${my.length > 5 ? '<button class="btn ghost wide" data-a="go" data-v="assign">전체 보기</button>' : ''}</div>`; })()}
 ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 'todo' && x.es > t && x.es <= t + 2); if (!tm.length) return '';
       return `<h2>미리 확인 전화</h2><div class="card list">${tm.map((x) => { const v = vendorOf(x.id); return `<div class="row"><span class="row-main"><b>${fd(x.es)} ${esc(x.name)}</b><small>${v ? esc(v.name) : '담당 업체 미지정'} · 투입 인원, 자재 도착, 시작 시간을 확인하세요</small></span>${v && v.phone ? `<a class="btn small" href="tel:${esc(v.phone)}">전화</a>` : ''}</div>`; }).join('')}</div>`; })()}
     ${(state.activity || []).length ? `<h2>최근 활동</h2><div class="card list">${state.activity.slice(0, 5).map((a) => `<div class="row"><span class="row-main"><b>${esc(a.text)}</b><small>${esc(a.by || '이름 없음')} · ${fd(Math.floor((a.t + 9 * 3600000) / 86400000))}</small></span></div>`).join('')}</div>` : ''}
@@ -377,13 +391,14 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <label>추가<select data-c="depAdd" data-id="${id}"><option value="">공정 선택</option>${S.tasks.filter((x) => x.id !== id && x.phase !== 'ms' && !rel.down.has(x.id) && !t.deps.some(([d]) => d === x.id)).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>
       ${u.depAdd || u.depDel ? `<button class="btn ghost wide" data-a="depReset" data-id="${id}">선후행을 기본값으로</button>` : ''}
       ${t.phase === 'build' ? `<button class="btn ghost wide" data-a="skip" data-id="${id}">이 공정은 하지 않음 (일정에서 제외)</button>` : ''}`;
-    return `<div class="sheet-h"><div><b>${esc(t.name)}</b><small>${D.groups[t.grp].label} · 담당 ${esc(t.who)}${t.noise ? ' · 소음 공정' : ''}</small></div><button class="x" data-a="close" aria-label="닫기">✕</button></div>
+    return `<div class="sheet-h"><div><b>${esc(t.name)}</b><small>${D.groups[t.grp].label} · 담당 ${esc(whoTxt(t))}${t.noise ? ' · 소음 공정' : ''}</small></div><button class="x" data-a="close" aria-label="닫기">✕</button></div>
       <div class="kv"><div><small>예정</small><b>${fd(t.es)}${t.ef > t.es ? ' ~ ' + fd(t.ef) : ''}</b></div><div><small>기간</small><b>${t.dur}일</b></div>
       <div class="${t.float < 0 ? 'bad' : t.float <= 1 ? 'warn' : ''}"><small>여유</small><b>${t.float}일</b></div></div>
       <div class="seg">${[['todo', '예정'], ['doing', '진행 중'], ['done', '완료']].map(([k, l]) => `<button class="${t.status === k ? 'on' : ''}" data-a="status" data-id="${id}" data-k="${k}">${l}</button>`).join('')}</div>
       <button class="btn wide edit" data-a="adj">${ui.adj ? '일정 수정 닫기' : '이 공정 일정 수정'}</button>
       ${ui.adj ? `<div class="adj">${adjBox}</div>` : ''}
       ${fl}<p class="why">${esc(t.desc)}</p>
+      <label>${personal(t) ? '담당자' : '현장 확인 담당 (일정 확인·연락·검수)'}${ownerSel(t)}</label>
       ${t.phase === 'build' && state.vendors.length ? `<label>담당 업체<select data-c="tvendor" data-id="${id}"><option value="">지정 안 함</option>${state.vendors.map((v) => `<option value="${v.id}" ${u.vendor === v.id ? 'selected' : ''}>${esc(v.name)}${v.trade ? ' (' + esc(v.trade) + ')' : ''}</option>`).join('')}</select></label>${vendorOf(id) && vendorOf(id).phone ? `<a class="btn wide" href="tel:${esc(vendorOf(id).phone)}">${esc(vendorOf(id).name)}에 전화</a>` : ''}` : ''}
       ${checks ? `<h3>${t.phase === 'build' ? '끝났을 때 확인할 것' : '할 일'}</h3><div class="checks">${checks}</div>` : ''}
       <h3>먼저 끝나야 하는 일</h3><div class="chips">${t.deps.length ? t.deps.map(([d, l]) => link(d, l)).join('') : '<small>없음. 바로 시작할 수 있습니다.</small>'}</div>
@@ -510,6 +525,24 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
         return `<div class="row"><span class="row-main"><b>${esc(d.title)}: ${esc(lab)}</b><small>${esc(why)}</small></span>${cur === o && confirmed(id) ? chip('적용됨', 'done') : `<button class="btn small" data-a="pick" data-id="${id}" data-o="${o}">적용</button>`}</div>`; }).join('')}</div>` : '<p class="hint">위 질문에 답하면 추천이 여기에 나옵니다.</p>'}`;
   }
 
+  // ── 역할 분배 ──
+  function vAssign() {
+    const ms = state.members || [], flt = ui.aFilter || 'person';
+    const un = S.tasks.filter((t) => (flt === 'all' || personal(t)) && unassigned(t)).sort((a, b) => a.es - b.es);
+    const mine = (m) => S.tasks.filter((t) => (state.tasks[t.id] || {}).owner === m.id).sort((a, b) => a.es - b.es);
+    const row = (t) => `<div class="row" role="button" tabindex="0" data-a="task" data-id="${t.id}"><span class="row-main"><b>${esc(t.name)}</b><small>${fd(t.es)} · ${D.groups[t.grp].label}${personal(t) ? '' : ' · 업체 작업'}${t.critical ? ' · <span class="bad">늦으면 안 됨</span>' : ''}</small></span><span class="row-end as">${ownerSel(t)}</span></div>`;
+    return `<p class="hint">할 일마다 맡을 사람을 정하면 홈·공정표·인쇄물에 이름으로 표시되고, 각자 홈에서 <b>내가 맡은 일</b>을 볼 수 있습니다. 업체 공정은 업체가 작업하고, 여기서 정한 사람은 일정 확인·연락·검수를 맡습니다.</p>
+      <div class="card"><h3>함께하는 사람</h3><div class="chips">${ms.length ? ms.map((m) => `<button class="chip link" data-a="memDel" data-id="${m.id}" aria-label="${esc(m.name)} 빼기">${esc(m.name)} · ${mine(m).filter((x) => x.status !== 'done').length}건 ✕</button>`).join('') : '<small class="muted">아직 없습니다. 아래에서 추가하세요.</small>'}</div>
+        <form data-f="addMember" class="form2"><label>이름<input name="name" required maxlength="12" placeholder="예: 아내, 남편, 어머니"></label><button class="btn primary">추가</button></form>
+        <small class="muted">앱에 들어온 사람은 이름이 자동으로 추가됩니다.</small></div>
+      <div class="seg small"><button class="${flt === 'person' ? 'on' : ''}" data-a="aFilter" data-k="person">직접 할 일</button><button class="${flt === 'all' ? 'on' : ''}" data-a="aFilter" data-k="all">업체 공정 포함 전체</button></div>
+      <h2>지정 필요<small>${un.length}</small></h2>
+      ${un.length && ms.length ? `<div class="card"><form data-f="bulkAssign" class="form2"><label>남은 ${un.length}건을 한 사람에게<select name="m">${ms.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><button class="btn">한 번에 지정</button></form></div>` : ''}
+      <div class="card list">${un.length ? un.map(row).join('') : '<p class="empty">모든 할 일에 담당자가 있습니다.</p>'}</div>
+      ${ms.map((m) => { const l = mine(m), open = l.filter((x) => x.status !== 'done');
+        return `<h2>${esc(m.name)}<small>${open.length}건${l.length > open.length ? ` · 완료 ${l.length - open.length}건` : ''}</small></h2><div class="card list">${open.length ? open.map((t) => taskRow(t)).join('') : '<p class="empty">맡은 일이 없습니다.</p>'}</div>`; }).join('')}`;
+  }
+
   // ── 업체 공정표에 맞추기 ──
   function vAlign() {
     const rows = S.tasks.filter((t) => t.phase === 'build'), sk = S.skipped.filter((x) => x.phase === 'build');
@@ -532,7 +565,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     return `<div class="btns noprint"><button class="btn primary" data-a="print">인쇄 / PDF로 저장</button><button class="btn" data-a="share">보기 전용 링크 만들기</button></div>
       ${ui.shareUrl ? `<div class="card noprint"><h3>보기 전용 링크</h3><textarea id="shareUrl" readonly rows="3">${esc(ui.shareUrl)}</textarea><div class="btns"><button class="btn primary" data-a="copyShare">주소 복사</button></div><small class="muted">받은 사람은 지금 시점의 내용을 볼 수만 있습니다. 내용이 바뀌면 링크를 다시 만들어 보내세요. 사진은 포함되지 않습니다. 링크를 가진 사람은 누구나 볼 수 있으니 필요한 사람에게만 보내세요.</small></div>` : '<p class="hint noprint">링크를 받은 사람은 설치 없이 같은 화면을 볼 수 있습니다. 새 휴대폰으로 옮길 때도 쓸 수 있습니다.</p>'}
       <div class="card paper"><h3>공사 일정표</h3><small>착공 ${fd(E.d2n(state.buildStart))} · 완공 예정 ${fd(S.end)} · 기한 ${fd(S.deadline)} · 이사 ${fd(E.d2n(state.moveDate))}</small>
-      <table class="pt"><thead><tr><th>공정</th><th>시작</th><th>종료</th><th>기간</th><th>담당</th></tr></thead><tbody>${rows.map((t) => `<tr class="${t.critical ? 'cr' : ''}"><td>${esc(t.name)}</td><td>${fd(t.es)}</td><td>${fd(t.ef)}</td><td>${t.dur}일</td><td>${esc(t.who)}</td></tr>`).join('')}</tbody></table>
+      <table class="pt"><thead><tr><th>공정</th><th>시작</th><th>종료</th><th>기간</th><th>담당</th></tr></thead><tbody>${rows.map((t) => `<tr class="${t.critical ? 'cr' : ''}"><td>${esc(t.name)}</td><td>${fd(t.es)}</td><td>${fd(t.ef)}</td><td>${t.dur}일</td><td>${esc(whoTxt(t))}</td></tr>`).join('')}</tbody></table>
       <small>굵은 줄은 늦어지면 완공이 밀리는 공정입니다.</small>
       <h3>결정 사항</h3><table class="pt"><tbody>${D.decisions.map((d) => `<tr><td>${esc(d.title)}</td><td>${esc(optOf(d).label)}</td><td>${confirmed(d.id) ? '결정' : '미정'}</td></tr>`).join('')}</tbody></table></div>`;
   }
@@ -542,7 +575,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
     const fold = (line) => { let out = '', cur = '', n = 0; for (const ch of line) { const b = enc.encode(ch).length; if (n + b > 73) { out += cur + '\r\n '; cur = ''; n = 1; } cur += ch; n += b; } return out + cur; };
     const ev = (uid, s, e, title, desc) => L.push('BEGIN:VEVENT', `UID:${uid}@interior-pm`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ymd(s)}`, `DTEND;VALUE=DATE:${ymd(e + 1)}`, `SUMMARY:${ex(title)}`, `DESCRIPTION:${ex(desc || '')}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${ex(title)}`, 'TRIGGER:-PT15H', 'END:VALARM', 'END:VEVENT');
-    S.tasks.filter((t) => t.status !== 'done').forEach((t) => ev(t.id, t.es, t.ef, `[인테리어] ${t.name}`, `${t.desc}\n\n확인할 것:\n- ${(t.check || []).join('\n- ')}`));
+    S.tasks.filter((t) => t.status !== 'done').forEach((t) => ev(t.id, t.es, t.ef, `[인테리어] ${t.name}`, `${whoTxt(t) ? '담당: ' + whoTxt(t) + '\n\n' : ''}${t.desc}\n\n확인할 것:\n- ${(t.check || []).join('\n- ')}`));
     const pend = D.decisions.filter((d) => !confirmed(d.id));
     if (pend.length) { const due = Math.min(...pend.map((d) => dueOf(d).last)); ev('decide', due, due, `[인테리어] 공사 범위 결정 마감 (${pend.length}건)`, pend.map((d) => d.title).join(', ')); }
     mats().filter((m) => m.st === 'none' || m.st === 'picked').forEach((m) => ev(m.id, m.due, m.due, `[자재] ${m.name} 선택·발주 마감`, m.spec));
@@ -568,9 +601,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <div class="btns"><button class="btn primary" data-a="export">내보내기(백업)</button><label class="btn">가져오기<input type="file" accept=".json,application/json" data-c="import" hidden></label><button class="btn danger" data-a="reset">전체 초기화</button></div></div>`;
   }
 
-  const MORE = [['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
+  const MORE = [['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
   const vMore = () => `<p class="hint">입력한 내용은 이 기기에 자동으로 저장됩니다.</p><div class="grid">${MORE.map(([v, l, s]) => `<button class="card tile" data-a="go" data-v="${v}"><b>${l}</b><small>${s}</small><span class="go">›</span></button>`).join('')}</div>`;
-  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
+  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
   const NAV = ['home', 'decide', 'schedule', 'budget', 'more'];
 
   // ── 렌더 ──
@@ -646,6 +679,10 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     del: (d) => { const gone = state[d.l].find((x) => x.id === d.id); if (gone && gone.photos && gone.photos.length && !confirm('붙어 있는 사진도 함께 지워집니다. 삭제할까요?')) return; undoSnap = JSON.stringify(state); mutate(() => { state[d.l] = state[d.l].filter((x) => x.id !== d.id); }); toast('삭제했습니다', true); },
     delCustom: (d) => mutate(() => { state.customTasks = state.customTasks.filter((x) => x.id !== d.id); delete state.tasks[d.id]; ui.sheet = null; }),
     logType: (d) => { ui.logType = d.k; render(); },
+    aFilter: (d) => { ui.aFilter = d.k; render(); },
+    memDel: (d) => { const m = (state.members || []).find((x) => x.id === d.id); if (!m) return; const n = Object.values(state.tasks).filter((u) => u.owner === m.id).length;
+      if (!confirm(`${m.name}님을 목록에서 뺄까요?${n ? `\n맡은 일 ${n}건은 담당 미지정으로 돌아갑니다.` : ''}`)) return;
+      mutate(() => { state.members = state.members.filter((x) => x.id !== m.id); Object.values(state.tasks).forEach((u) => { if (u.owner === m.id) delete u.owner; }); act(`함께하는 사람에서 뺌: ${m.name}`); }); },
     room: (d) => { ui.room = d.id; render(); },
     payPlan: () => mutate(() => { const c = state.contract, T = (id) => E.n2d((S.byId[id] || S.byId.b_inspect).ef);
       [['계약금 10%', 0.1, T('p_contract')], ['착공금 40%', 0.4, state.buildStart], ['중도금 40% (목공 완료)', 0.4, T('b_carp')], ['잔금 10% (하자 확인 후)', 0.1, T('b_inspect')]].forEach(([label, r, date]) => state.payments.push({ id: uid(), label, amount: Math.round(c * r), date, paid: false })); }),
@@ -660,10 +697,15 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     sbool: (d, el) => mutate(() => { state[d.k] = el.checked; }),
     check: (d, el) => mutate(() => { (state.checks[d.id] = state.checks[d.id] || {})[d.i] = el.checked; }),
     paid: (d, el) => mutate(() => { const p = state.payments.find((x) => x.id === d.id); p.paid = el.checked; if (p.paid) act(`지급 완료: ${p.label} ${won(p.amount)}원`); }),
+    towner: (d, el) => { let v = el.value;
+      if (v === '__new') { const n = (prompt('맡을 사람 이름') || '').trim().slice(0, 12); if (!n) return render(true);
+        const ms = (state.members = state.members || []), ex = ms.find((m) => m.name === n); if (ex) v = ex.id; else { v = uid(); ms.push({ id: v, name: n }); } }
+      mutate(() => { const u = tu(d.id), m = (state.members || []).find((x) => x.id === v); if (m) u.owner = m.id; else delete u.owner; act(`담당 ${m ? '지정' : '해제'}: ${S.byId[d.id].name}${m ? ' → ' + m.name : ''}`); }); },
     tvendor: (d, el) => mutate(() => { const u = tu(d.id); if (el.value) u.vendor = el.value; else delete u.vendor; }),
     survey: (d, el) => mutate(() => { (state.survey = state.survey || {})[d.k] = +el.value || 0; }),
     logForm: (d, el) => { const f = el.form, keep = { text: f.text.value, date: f.date.value }; ui.logForm = el.value; render(true); const n = $('[data-f="addLog"]'); n.text.value = keep.text; n.date.value = keep.date; }, // 구분을 바꿔도 쓰던 글은 유지
-    myname: (d, el) => { const n = el.value.trim(); if (n) { auth = Object.assign({}, auth, { name: n }); try { localStorage.setItem(AUTH, JSON.stringify(auth)); } catch (e) { /* 무시 */ } render(true); toast('이름을 바꿨습니다'); } },
+    myname: (d, el) => { const n = el.value.trim(); if (n) { const old = ME(); auth = Object.assign({}, auth, { name: n }); try { localStorage.setItem(AUTH, JSON.stringify(auth)); } catch (e) { /* 무시 */ }
+      mutate(() => { const ms = (state.members = state.members || []), m = ms.find((x) => x.name === old); if (m && !ms.some((x) => x.name === n)) m.name = n; else ensureMe(); }); toast('이름을 바꿨습니다'); } }, // 맡은 일은 그대로 새 이름으로 이어진다
     newpass: (d, el) => { if (!/^\d{6}$/.test(el.value)) return toast('숫자 6자리로 입력하세요'); mutate(() => { state.pass = el.value; }); auth.pass = el.value; try { localStorage.setItem(AUTH, JSON.stringify(auth)); } catch (e) { /* 무시 */ } toast('비밀번호를 바꿨습니다'); },
     logDone: (d, el) => mutate(() => { state.logs.find((p) => p.id === d.id).done = el.checked; }),
     mmemo: (d, el) => { (state.materials[d.id] = state.materials[d.id] || {}).memo = el.value; save(); },
@@ -681,6 +723,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     addMat: (f) => { const m = (state.materials[f.mid] = state.materials[f.mid] || {}); (m.items = m.items || []).push({ id: uid(), where: f.where, name: f.name, qty: +f.qty || 0, unit: f.unit, price: +f.price || 0, by: ME() }); },
     addVendor: (f) => { state.vendors.push({ id: uid(), name: f.name, trade: f.trade, phone: f.phone, quote: +f.quote || 0, memo: f.memo, by: ME() }); act(`업체 추가: ${f.name}`); },
     addLog: (f) => { state.logs.push({ id: uid(), type: f.type, date: f.date || todayStr(), text: f.text, done: false, amount: f.type === 'change' ? +f.amount || 0 : 0, room: f.room || '', task: f.task || '', due: f.due || '', by: ME() }); act(`${{ log: '일지', issue: '하자·이슈', change: '변경 합의' }[f.type]}: ${f.text.slice(0, 30)}`); },
+    addMember: (f) => { const n = (f.name || '').trim().slice(0, 12), ms = (state.members = state.members || []); if (!n) return; if (ms.some((m) => m.name === n)) return toast('이미 있는 이름입니다'); ms.push({ id: uid(), name: n }); act(`함께하는 사람 추가: ${n}`); },
+    bulkAssign: (f) => { const m = (state.members || []).find((x) => x.id === f.m); if (!m) return; const flt = ui.aFilter || 'person';
+      const list = S.tasks.filter((t) => (flt === 'all' || personal(t)) && unassigned(t)); list.forEach((t) => (tu(t.id).owner = m.id)); act(`담당 일괄 지정: ${list.length}건 → ${m.name}`); toast(`${list.length}건을 ${m.name}님에게 맡겼습니다`); },
     addCustom: (f) => state.customTasks.push({ id: uid(), name: f.name, dur: Math.max(1, +f.dur || 1), deps: [f.dep] }),
   };
   document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (!el || e.target.closest('input,select,textarea,a')) return; A[el.dataset.a](el.dataset, el); });
@@ -695,7 +740,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       ${msg ? `<div class="alert bad">${msg}</div>` : ''}<button class="btn primary wide">들어가기</button></form>`;
     const el = $('#gate input[name=' + (ME() ? 'pass' : 'name') + ']'); if (el) el.focus();
   }
-  function enter(net) { document.body.classList.remove('locked'); $('#gate').innerHTML = ''; if (net) { NET.start(NET.first); NET.loop(); } render(); }
+  function enter(net) { document.body.classList.remove('locked'); $('#gate').innerHTML = ''; if (net) { NET.start(NET.first); NET.loop(); } if (ensureMe()) save(); render(); }
   async function gateSubmit(f) {
     const name = f.name.trim(), pass = f.pass, r = await NET.probe(pass);
     if (r === 'bad') return gate('비밀번호가 맞지 않습니다.');
