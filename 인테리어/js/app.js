@@ -7,6 +7,8 @@
   const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const TODAY = () => E.d2n(todayStr());
   const fd = (n) => { const d = new Date(n * 86400000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WD[d.getUTCDay()]})`; };
+  const fdl = (n) => { const d = new Date(n * 86400000); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; };
+  const IC = { home: '<path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>', decide: '<path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/>', schedule: '<path d="M4 6h8M8 12h10M6 18h7" stroke-width="3"/>', budget: '<rect x="3.5" y="6" width="17" height="13" rx="2"/><path d="M3.5 10h17M15 15h2"/>', more: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>' };
   const won = (v) => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(v % 1000 ? 2 : 1).replace(/\.?0+$/, '') + '억' : Math.round(v).toLocaleString() + '만');
   const range = (lo, hi) => (lo === hi ? won(lo) : `${won(lo)}~${won(hi)}`);
   const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -57,36 +59,36 @@
     return a;
   }
   function taskRow(t, extra) {
-    const st = { todo: '예정', doing: '진행 중', done: '완료' }[t.status];
-    return `<button class="row" data-a="task" data-id="${t.id}"><span class="dot" style="background:${D.groups[t.grp].color}"></span>
-      <span class="row-main"><b>${esc(t.name)}</b><small>${fd(t.es)}${t.ef > t.es ? ' ~ ' + fd(t.ef) : ''} · ${esc(t.who)}${extra || ''}</small></span>
-      ${t.critical && t.status !== 'done' ? chip('핵심', 'bad') : ''}${chip(st, t.status)}</button>`;
+    return `<button class="row" data-a="task" data-id="${t.id}"><span class="st ${t.status}"></span>
+      <span class="row-main"><b>${esc(t.name)}</b><small>${esc(t.who)}${extra || ''}</small></span>
+      <span class="row-end"><b>${fd(t.es)}</b>${t.critical && t.status !== 'done' ? '<small class="bad">핵심 경로</small>' : `<small>${t.status === 'done' ? '완료' : t.status === 'doing' ? '진행 중' : t.dur + '일'}</small>`}</span></button>`;
   }
   function vHome() {
-    const t = TODAY(), bs = E.d2n(state.buildStart), mv = E.d2n(state.moveDate);
+    const t = TODAY(), bs = E.d2n(state.buildStart), mv = E.d2n(state.moveDate), p0 = Math.min(E.d2n(state.planStart), t);
     const done = S.tasks.filter((x) => x.status === 'done').length;
     const dd = (n) => (n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `D+${-n}`);
     const now = S.tasks.filter((x) => x.phase !== 'ms' && (x.status === 'doing' || (x.status === 'todo' && x.es <= t + 2))).sort((a, b) => a.ls - b.ls).slice(0, 7);
     const pend = D.decisions.filter((d) => !confirmed(d.id)).length;
-    const upcoming = mats().filter((m) => m.st === 'none' || m.st === 'picked').slice(0, 4);
+    const ms = mats(), upcoming = ms.filter((m) => m.st === 'none' || m.st === 'picked');
+    const pc = (d) => Math.max(0, Math.min(100, ((d - p0) / Math.max(1, mv - p0)) * 100));
+    const al = alerts();
+    const steps = [['decide', '공사 범위 결정', pend ? `${pend}건 남음` : '모두 확정', !pend], ['vendors', '견적 비교·계약', state.vendors.length ? `업체 ${state.vendors.length}곳 등록` : '3곳 이상 견적 받기', state.vendors.some((v) => v.picked)],
+      ['materials', '자재 확정·발주', upcoming.length ? `다음 기한 ${upcoming[0].name} ${fd(upcoming[0].due)}` : '모두 발주', ms.length > 0 && !upcoming.length],
+      ['schedule', '공사 관리', '매일 상태 갱신, 지연 영향 확인', S.byId.b_inspect && S.byId.b_inspect.status === 'done'], ['checklist', '검수·입주', '공정별 검수, 입주 전 점검', S.byId.move.status === 'done']];
     return `
     <section class="hero">
-      <div class="hero-k"><div><small>착공 ${fd(bs)}</small><b>${dd(bs - t)}</b></div><div><small>이사 ${fd(mv)}</small><b>${dd(mv - t)}</b></div>
-      <div class="${marginCls(S.margin)}"><small>완공 예정 ${fd(S.end)}</small><b>${marginTxt(S.margin)}</b></div></div>
-      <div class="bar"><i style="width:${Math.round((done / S.tasks.length) * 100)}%"></i></div>
-      <small>전체 ${S.tasks.length}개 일정 중 ${done}개 완료 · 예상 비용 ${range(B.totalLo, B.totalHi)}원</small>
+      <div class="eyebrow">완공 예측</div>
+      <div class="hero-main"><b>${fdl(S.end)}<span>${WD[E.dow(S.end)]}요일</span></b><span class="pill ${marginCls(S.margin)}">${S.margin >= 0 ? '기한까지 ' : '기한 '}${marginTxt(S.margin)}</span></div>
+      <div class="tl"><i class="tl-prep" style="width:${pc(bs)}%"></i><i class="tl-build" style="left:${pc(bs)}%;width:${pc(E.d2n(state.deadline) + 1) - pc(bs)}%"></i><i class="tl-now" style="left:${pc(t)}%"></i></div>
+      <div class="tl-l"><span>준비</span><span class="c" style="left:${pc(bs)}%">착공 ${fd(bs).split("(")[0]}</span><span class="r">이사 ${fd(mv).split("(")[0]}</span></div>
+      <div class="hero-k"><div><small>착공까지</small><b>${dd(bs - t)}</b></div><div><small>이사까지</small><b>${dd(mv - t)}</b></div><div><small>진행</small><b>${done}<em>/${S.tasks.length}</em></b></div></div>
     </section>
-    ${alerts().map(([c, m]) => `<div class="alert ${c}">${m}</div>`).join('')}
+    <button class="card cost" data-a="go" data-v="budget"><span><small>예상 비용 (예비비 포함)</small><b>${range(B.totalLo, B.totalHi)}원</b></span><span class="go">예산 ›</span></button>
+    ${al.length ? `<h2>확인이 필요해요<small>${al.length}</small></h2><div class="card alerts">${al.map(([c, m]) => `<div class="al ${c}"><i></i><p>${m}</p></div>`).join('')}</div>` : ''}
     <h2>지금 챙길 일</h2>
-    <div class="card list">${now.length ? now.map((x) => taskRow(x, x.status === 'todo' ? ` · 늦어도 ${fd(x.ls)} 시작` : '')).join('') : '<p class="empty">오늘 기준으로 챙길 일이 없습니다.</p>'}</div>
-    <h2>PM 진행 순서</h2>
-    <div class="card steps">
-      <button data-a="go" data-v="decide"><b>1. 결정</b><small>공사 범위·자재 등급 선택 ${pend ? `(${pend}건 남음)` : '(완료)'}</small></button>
-      <button data-a="go" data-v="vendors"><b>2. 견적·계약</b><small>업체 ${state.vendors.length}곳 등록 · 계약 체크리스트</small></button>
-      <button data-a="go" data-v="materials"><b>3. 자재 확정·발주</b><small>${upcoming.length ? `다음 기한: ${upcoming[0].name} ${fd(upcoming[0].due)}` : '모두 완료'}</small></button>
-      <button data-a="go" data-v="schedule"><b>4. 공사 관리</b><small>공정표·관계도에서 매일 상태 갱신, 지연 영향 확인</small></button>
-      <button data-a="go" data-v="checklist"><b>5. 검수·입주</b><small>공정별 검수와 입주 전 최종 점검</small></button>
-    </div>`;
+    <div class="card list">${now.length ? now.map((x) => taskRow(x, x.status === 'todo' ? ` · 늦어도 ${fd(x.ls)}까지 시작` : '')).join('') : '<p class="empty">오늘 기준으로 챙길 일이 없습니다.</p>'}</div>
+    <h2>진행 순서</h2>
+    <div class="card steps">${steps.map(([v, l, sub, ok], i) => `<button data-a="go" data-v="${v}" class="${ok ? 'ok' : ''}"><i>${ok ? '✓' : i + 1}</i><span><b>${l}</b><small>${sub}</small></span><span class="go">›</span></button>`).join('')}</div>`;
   }
 
   // ── 결정 ──
@@ -102,18 +104,18 @@
           const s2 = E.schedule(st2, D, null, TODAY()), b2 = E.budget(st2, D);
           const dm = s2.margin - S.margin, dc = (b2.totalLo + b2.totalHi - B.totalLo - B.totalHi) / 2;
           const sel = o.id === cur.id;
-          return `<button class="opt ${sel ? 'sel' : ''}" data-a="pick" data-id="${d.id}" data-o="${o.id}">
+          const tag = sel ? '<i class="tag on">현재 선택</i>' : `<i class="tag ${dc > 0 ? 'neg' : dc < 0 ? 'pos' : ''}">비용 ${dc === 0 ? '동일' : (dc > 0 ? '+' : '−') + won(Math.abs(Math.round(dc)))}</i><i class="tag ${dm < 0 ? 'neg' : dm > 0 ? 'pos' : ''}">일정 ${dm === 0 ? '동일' : dm > 0 ? `${dm}일 단축` : `${-dm}일 증가`}</i>`;
+          return `<button class="opt ${sel ? 'sel' : ''}" data-a="pick" data-id="${d.id}" data-o="${o.id}"><span class="radio"></span><span class="opt-b">
             <span class="opt-h"><b>${esc(o.label)}</b>${o.rec ? chip('추천', 'good') : ''}${o.cost ? `<em>${o.cost[1] ? range(o.cost[0], o.cost[1]) : '0'}</em>` : ''}</span>
             ${o.desc ? `<small>${esc(o.desc)}</small>` : ''}
-            <span class="opt-f">${sel ? '현재 선택' : `바꾸면 → 비용 ${dc === 0 ? '변동 없음' : (dc > 0 ? '+' : '−') + won(Math.abs(Math.round(dc)))} · 일정 ${dm === 0 ? '변동 없음' : dm > 0 ? `${dm}일 단축` : `${-dm}일 증가`}`}
-            <i class="${marginCls(s2.margin)}">완공 ${fd(s2.end)} (${marginTxt(s2.margin)})</i></span></button>`;
+            <span class="opt-f">${tag}<i class="tag ${s2.margin < 0 ? 'neg' : ''}">완공 ${fd(s2.end)} · ${marginTxt(s2.margin)}</i></span></span></button>`;
         }).join('') + `<button class="btn ${ok ? 'ghost' : 'primary'} wide" data-a="confirm" data-id="${d.id}">${ok ? '확정 취소 (다시 고민)' : `「${esc(cur.label)}」(으)로 확정`}</button></div>`;
       }
       return `<div class="card dcard ${ok ? 'ok' : ''}"><button class="d-head" data-a="toggle" data-id="${d.id}">
         <span class="row-main"><b>${esc(d.title)}</b><small>${esc(cur.label)}${cur.cost && cur.cost[1] ? ' · ' + range(cur.cost[0], cur.cost[1]) : ''}</small></span>
-        ${ok ? chip('확정', 'done') : chip(`~${fd(due.last)}`, due.last - TODAY() <= 7 ? 'bad' : 'todo')}<span class="caret">${open ? '▲' : '▼'}</span></button>${body}</div>`;
+        ${ok ? chip('확정', 'done') : chip(`~${fd(due.last)}`, due.last - TODAY() <= 7 ? 'bad' : 'todo')}<span class="caret ${open ? 'up' : ''}">›</span></button>${body}</div>`;
     };
-    return `<section class="sticky-sum"><div><small>예상 총액(예비비 10% 포함)</small><b>${range(B.totalLo, B.totalHi)}원</b></div>
+    return `<section class="sticky-sum"><div><small>예상 총액 (예비비 포함)</small><b>${range(B.totalLo, B.totalHi)}원</b></div>
       <div class="${marginCls(S.margin)}"><small>완공 예정</small><b>${fd(S.end)} · ${marginTxt(S.margin)}</b></div></section>
       <p class="hint">항목을 눌러 선택지를 비교하세요. 각 선택지에 <b>비용과 완공일이 어떻게 바뀌는지</b>가 표시됩니다. 처음 값은 31평 올수리 표준안이며, 금액은 대략적인 시세 범위입니다. ${pend ? `미확정 ${pend}건.` : '모든 항목 확정 완료.'}</p>
       ${cats.map((c) => `<h2>${c}</h2>${D.decisions.filter((d) => d.cat === c).map(one).join('')}`).join('')}
@@ -152,7 +154,8 @@
       if (idx[d] === undefined) return; const p = S.byId[d];
       const x1 = (p.ef - min + 1) * dw - 2, y1 = idx[d] * rh + rh / 2, x2 = (t.es - min) * dw + 2, y2 = idx[t.id] * rh + rh / 2;
       const cr = t.critical && p.critical && t.drivers.includes(d);
-      arrows += `<path class="${cr ? 'crit' : ''}" d="M${x1},${y1} C${x1 + 14},${y1} ${x2 - 14},${y2} ${x2},${y2}"/>`;
+      if (!cr && ui.sel !== t.id && ui.sel !== d) return; // 핵심 경로와 선택한 공정의 연결만 그린다
+      arrows += `<path class="${cr ? 'crit' : 'selp'}" d="M${x1},${y1} C${x1 + 14},${y1} ${x2 - 14},${y2} ${x2},${y2}"/>`;
     }));
     return `<div class="seg small"><button class="${ui.gRange === 'build' ? 'on' : ''}" data-a="grange" data-k="build">공사 기간</button><button class="${ui.gRange === 'all' ? 'on' : ''}" data-a="grange" data-k="all">준비 포함 전체</button></div>
     <div class="gantt" id="gantt" data-min="${min}" data-dw="${dw}" data-nw="${nw}"><div class="g-inner" style="width:${nw + n * dw}px">
@@ -160,7 +163,7 @@
       ${vline(TODAY(), 'td', '오늘')}${vline(E.d2n(state.deadline), 'dl', '완공 기한')}
       <div class="g-rows">${rows}<svg class="g-arrows" style="left:${nw}px" width="${n * dw}" height="${tasks.length * rh}">${arrows}</svg></div>
     </div></div>
-    <p class="hint">막대 = 계획 기간, 옅은 줄무늬 = 여유(이만큼 늦어져도 완공에 영향 없음), 빨간 테두리 = 핵심 경로. 공정을 누르면 상세·검수 항목·지연 영향 분석이 열립니다.</p>
+    <p class="hint">막대는 계획 기간, 뒤로 이어진 가는 선은 여유(그만큼 늦어져도 완공에 영향 없음), 빨간 테두리는 핵심 경로입니다. 공정을 누르면 상세·검수 항목·지연 영향 분석이 열리고, 그 공정의 앞뒤 연결선이 표시됩니다.</p>
     <div class="legend">${Object.entries(D.groups).map(([, g]) => `<span><i style="background:${g.color}"></i>${g.label}</span>`).join('')}</div>`;
   }
   function graph() {
@@ -322,7 +325,7 @@
   }
 
   const MORE = [['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
-  const vMore = () => `<div class="grid">${MORE.map(([v, l, s]) => `<button class="card tile" data-a="go" data-v="${v}"><b>${l}</b><small>${s}</small></button>`).join('')}</div>`;
+  const vMore = () => `<div class="grid">${MORE.map(([v, l, s]) => `<button class="card tile" data-a="go" data-v="${v}"><b>${l}</b><small>${s}</small><span class="go">›</span></button>`).join('')}</div>`;
   const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
   const NAV = ['home', 'decide', 'schedule', 'budget', 'more'];
 
@@ -334,9 +337,10 @@
     const shTop = sh ? sh.scrollTop : 0;
     const sub = !NAV.includes(ui.view);
     $('#app').innerHTML = (sub ? `<button class="back" data-a="go" data-v="more">‹ 더보기</button><h1>${VIEWS[ui.view][0]}</h1>` : '') + VIEWS[ui.view][1]();
-    $('#nav').innerHTML = NAV.map((v) => `<button class="${ui.view === v || (v === 'more' && sub) ? 'on' : ''}" data-a="go" data-v="${v}">${VIEWS[v][0]}</button>`).join('');
-    $('#topInfo').innerHTML = `<span class="${marginCls(S.margin)}">완공 ${fd(S.end)} · ${marginTxt(S.margin)}</span>`;
-    $('#sheet').innerHTML = ui.sheet ? `<div class="sheet-bg" data-a="close"></div><div class="sheet-in">${sheetTask(ui.sheet)}</div>` : '';
+    $('#nav').innerHTML = NAV.map((v) => `<button class="${ui.view === v || (v === 'more' && sub) ? 'on' : ''}" data-a="go" data-v="${v}"><svg viewBox="0 0 24 24">${IC[v]}</svg>${VIEWS[v][0]}</button>`).join('');
+    $('#topTitle').textContent = ui.view === 'home' ? '우리집 인테리어' : VIEWS[sub ? 'more' : ui.view][0];
+    $('#topInfo').innerHTML = `<span class="pill ${marginCls(S.margin)}">완공 ${fd(S.end)} · ${marginTxt(S.margin)}</span>`;
+    $('#sheet').innerHTML = ui.sheet ? `<div class="sheet-bg" data-a="close"></div><div class="sheet-in"><i class="grab"></i>${sheetTask(ui.sheet)}</div>` : '';
     document.body.classList.toggle('modal', !!ui.sheet);
     if (ui.sheet && keep) $('#sheet .sheet-in').scrollTop = shTop;
     const g2 = $('#gantt');
