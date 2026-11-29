@@ -1,0 +1,153 @@
+/* 일정(CPM)·예산 계산 엔진 — 브라우저와 Node 양쪽에서 동작 */
+(function (root) {
+  const DAY = 86400000;
+  const d2n = (s) => { const [y, m, d] = s.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / DAY); };
+  const n2d = (n) => new Date(n * DAY).toISOString().slice(0, 10);
+  const dow = (n) => new Date(n * DAY).getUTCDay();
+  // 공사 불가 공휴일 (2027 설 연휴: 2/5~2/7, 대체공휴일 2/8 — 달력 재확인 권장)
+  const HOLIDAYS = new Set(['2026-12-25', '2027-01-01', '2027-02-05', '2027-02-06', '2027-02-07', '2027-02-08'].map(d2n));
+
+  function mkCal(state) {
+    const isWork = (n, c) => {
+      if (c === 'all') return true;
+      const w = dow(n);
+      if (w === 0 && !state.sunWork) return false;
+      if (w === 6 && !state.satWork) return false;
+      return !HOLIDAYS.has(n);
+    };
+    const next = (n, c) => { while (!isWork(n, c)) n++; return n; };
+    const prev = (n, c) => { while (!isWork(n, c)) n--; return n; };
+    const add = (start, dur, c) => { let d = next(start, c); for (let i = 1; i < dur; i++) d = next(d + 1, c); return d; };
+    const sub = (end, dur, c) => { let d = prev(end, c); for (let i = 1; i < dur; i++) d = prev(d - 1, c); return d; };
+    // (a, b] 구간의 작업일 수 (부호 있음)
+    const diff = (a, b, c) => { let k = 0; if (b >= a) { for (let n = a + 1; n <= b; n++) if (isWork(n, c)) k++; } else { for (let n = b + 1; n <= a; n++) if (isWork(n, c)) k--; } return k; };
+    return { isWork, next, prev, add, sub, diff };
+  }
+
+  function choices(state, DATA) {
+    const s = {};
+    DATA.decisions.forEach((d) => {
+      const u = state.decisions[d.id];
+      s[d.id] = (u && u.choice) || d.def;
+    });
+    return s;
+  }
+
+  // 의사결정 결과에 따라 실제 공정 목록 생성 (제외된 공정의 선행관계는 건너뛰어 연결)
+  function buildTasks(state, DATA, s) {
+    const tpl = {};
+    DATA.tasks.forEach((t) => (tpl[t.id] = t));
+    (state.customTasks || []).forEach((c) => {
+      tpl[c.id] = { id: c.id, name: c.name, phase: 'build', grp: 'custom', who: c.who || '업체', custom: true,
+        desc: '직접 추가한 공정', dur: () => c.dur || 1, deps: () => (c.deps || []).map((d) => [d, 0]), check: [] };
+    });
+    const active = {};
+    Object.values(tpl).forEach((t) => { if (!t.when || t.when(s)) active[t.id] = true; });
+    const resolve = (id, lag, depth) => {
+      if (depth > 30 || !tpl[id]) return [];
+      if (active[id]) return [[id, lag]];
+      return tpl[id].deps(s).flatMap(([d]) => resolve(d, 0, depth + 1)); // 제외된 공정의 제작·양생 대기는 승계하지 않음
+    };
+    const customIds = (state.customTasks || []).map((c) => c.id);
+    return Object.values(tpl).filter((t) => active[t.id]).map((t) => {
+      let raw = t.deps(s);
+      if (t.id === 'b_finish') raw = raw.concat(customIds.map((id) => [id, 0]));
+      const m = {};
+      raw.flatMap(([d, l]) => resolve(d, l || 0, 0)).forEach(([d, l]) => { if (d !== t.id) m[d] = Math.max(m[d] ?? 0, l); });
+      return Object.assign({}, t, { baseDur: Math.max(1, t.dur(s)), deps: Object.entries(m) });
+    });
+  }
+
+  function schedule(state, DATA, sim, today) {
+    const s = choices(state, DATA);
+    const cal = mkCal(state);
+    const list = buildTasks(state, DATA, s);
+    const byId = {};
+    list.forEach((t) => (byId[t.id] = t));
+    // 위상 정렬 (순환이 생기면 해당 선행관계 제거)
+    const indeg = {}, succ = {};
+    list.forEach((t) => { indeg[t.id] = t.deps.length; succ[t.id] = []; });
+    list.forEach((t) => t.deps.forEach(([d, l]) => succ[d].push([t.id, l])));
+    const order = [];
+    let q = list.filter((t) => !indeg[t.id]).map((t) => t.id);
+    while (order.length < list.length) {
+      if (!q.length) { // 순환: 남은 것 중 하나의 선행을 끊는다
+        const stuck = list.find((t) => !order.includes(t.id) && indeg[t.id] > 0);
+        stuck.deps = stuck.deps.filter(([d]) => order.includes(d));
+        list.forEach((t) => (succ[t.id] = succ[t.id].filter(([x]) => x !== stuck.id || stuck.deps.some(([d]) => d === t.id))));
+        indeg[stuck.id] = 0; q = [stuck.id];
+      }
+      const id = q.shift(); order.push(id);
+      succ[id].forEach(([x]) => { if (--indeg[x] === 0) q.push(x); });
+    }
+    const planStart = d2n(state.planStart), buildStart = d2n(state.buildStart), deadline = d2n(state.deadline), move = d2n(state.moveDate);
+    const calOf = (t) => (t.phase === 'build' ? 'work' : 'all');
+    order.forEach((id) => {
+      const t = byId[id], c = calOf(t), u = (state.tasks && state.tasks[id]) || {};
+      let st = t.phase === 'prep' ? planStart : t.phase === 'build' ? buildStart : move;
+      if (u.pin) st = Math.max(st, d2n(u.pin));
+      t.deps.forEach(([d, l]) => { st = Math.max(st, byId[d].ef + 1 + l); });
+      t.status = u.status || 'todo';
+      if (today && t.status === 'todo' && t.phase !== 'ms') st = Math.max(st, today); // 아직 시작 안 한 일은 오늘 이후로 재예측
+      t.es = cal.next(st, c);
+      t.dur = Math.max(1, u.dur || t.baseDur) + (u.delay || 0) + ((sim && sim[id]) || 0);
+      t.ef = cal.add(t.es, t.dur, c);
+      if (t.status === 'done' && u.actualEnd) { t.ef = d2n(u.actualEnd); t.es = u.actualStart ? d2n(u.actualStart) : Math.min(t.es, t.ef); }
+      else if (u.actualStart) { t.es = d2n(u.actualStart); t.ef = Math.max(t.es, cal.add(t.es, t.dur, c)); }
+      if (today && t.status === 'doing') t.ef = Math.max(t.ef, cal.next(today, c));
+      t.drivers = t.deps.filter(([d, l]) => cal.next(byId[d].ef + 1 + l, c) >= t.es).map(([d]) => d);
+      t.succ = succ[id];
+    });
+    order.slice().reverse().forEach((id) => {
+      const t = byId[id], c = calOf(t);
+      let lf = t.phase === 'ms' ? move : t.phase === 'build' ? deadline : buildStart - 1;
+      t.succ.forEach(([x, l]) => { lf = Math.min(lf, byId[x].ls - 1 - l); });
+      t.lf = cal.prev(lf, c);
+      t.ls = cal.sub(t.lf, t.dur, c);
+      t.float = cal.diff(t.ef, t.lf, c);
+    });
+    const tasks = order.map((id) => byId[id]);
+    const build = tasks.filter((t) => t.phase === 'build');
+    const last = build.reduce((a, b) => (b.ef >= a.ef ? b : a), build[0]);
+    const critical = new Set();
+    (function trace(id) { if (critical.has(id)) return; critical.add(id); byId[id].drivers.forEach(trace); })(last.id);
+    tasks.forEach((t) => (t.critical = critical.has(t.id)));
+    return { tasks, byId, end: last.ef, deadline, margin: cal.diff(last.ef, deadline, 'work'), critical, s, cal };
+  }
+
+  // 특정 공정이 n일 늦어질 때의 영향 분석
+  function impact(state, DATA, id, n, today) {
+    const a = schedule(state, DATA, null, today), b = schedule(state, DATA, { [id]: n }, today);
+    const moved = b.tasks.filter((t) => t.id !== id && a.byId[t.id] && t.es !== a.byId[t.id].es)
+      .map((t) => ({ id: t.id, name: t.name, from: a.byId[t.id].es, to: t.es, delta: t.es - a.byId[t.id].es }));
+    return { moved, endBefore: a.end, endAfter: b.end, margin: b.margin, floatBefore: a.byId[id] ? a.byId[id].float : 0 };
+  }
+
+  // 모든 선행(위) / 후행(아래) 공정 집합
+  function related(sch, id) {
+    const up = new Set(), down = new Set();
+    (function u(x) { sch.byId[x].deps.forEach(([d]) => { if (!up.has(d)) { up.add(d); u(d); } }); })(id);
+    (function d(x) { sch.byId[x].succ.forEach(([y]) => { if (!down.has(y)) { down.add(y); d(y); } }); })(id);
+    return { up, down };
+  }
+
+  function budget(state, DATA, sOverride) {
+    const s = sOverride || choices(state, DATA);
+    const lines = [];
+    DATA.decisions.forEach((d) => {
+      const o = d.opts.find((x) => x.id === s[d.id]);
+      if (o && o.cost && (o.cost[0] || o.cost[1])) lines.push({ id: d.id, label: d.title, opt: o.label, lo: o.cost[0], hi: o.cost[1] });
+    });
+    DATA.fixedCosts.forEach((f) => lines.push({ id: f.id, label: f.label, opt: f.note, lo: f.cost[0], hi: f.cost[1] }));
+    let lo = lines.reduce((a, l) => a + l.lo, 0), hi = lines.reduce((a, l) => a + l.hi, 0);
+    if (s.mode === 'turnkey') {
+      const f = { id: 'fee', label: '턴키 업체 관리비·이윤', opt: '공사비의 약 15~25%', lo: Math.round(lo * 0.15), hi: Math.round(hi * 0.25) };
+      lines.push(f); lo += f.lo; hi += f.hi;
+    }
+    const reserve = [Math.round(lo * 0.1), Math.round(hi * 0.1)];
+    return { lines, lo, hi, reserve, totalLo: lo + reserve[0], totalHi: hi + reserve[1] };
+  }
+
+  const api = { d2n, n2d, dow, mkCal, choices, buildTasks, schedule, impact, related, budget, HOLIDAYS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
