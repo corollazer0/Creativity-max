@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# VPS에서 실행: 최신 코드를 받아 웹 루트로 복사하고 nginx를 다시 읽는다.
+#   처음:  bash deploy/deploy.sh --no-pull   (clone 직후)
+#   이후:  bash deploy/deploy.sh
+#   경로 변경:  WEB_ROOT=/srv/www/interior bash deploy/deploy.sh
+set -euo pipefail
+WEB_ROOT="${WEB_ROOT:-/var/www/interior-pm}"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ "${1:-}" != "--no-pull" ]]; then
+  git -C "$SRC" pull --ff-only
+fi
+
+sudo mkdir -p "$WEB_ROOT"
+# 앱 실행에 필요한 파일만 복사 (테스트·배포 스크립트·문서는 제외), 지워진 파일은 서버에서도 삭제
+sudo rsync -a --delete --exclude 'deploy/' --exclude 'tests/' --exclude 'README.md' "$SRC"/ "$WEB_ROOT"/
+sudo chmod -R a+rX "$WEB_ROOT"
+# Oracle Linux(SELinux)에서는 nginx가 읽을 수 있도록 보안 문맥을 맞춘다
+if command -v restorecon >/dev/null 2>&1; then sudo restorecon -R "$WEB_ROOT" || true; fi
+
+sudo nginx -t
+sudo systemctl reload nginx
+echo "배포 완료: $WEB_ROOT ($(git -C "$SRC" log -1 --format='%h %s'))"

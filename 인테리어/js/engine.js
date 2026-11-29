@@ -41,21 +41,30 @@
       tpl[c.id] = { id: c.id, name: c.name, phase: 'build', grp: 'custom', who: c.who || '업체', custom: true,
         desc: '직접 추가한 공정', dur: () => c.dur || 1, deps: () => (c.deps || []).map((d) => [d, 0]), check: [] };
     });
-    const active = {};
-    Object.values(tpl).forEach((t) => { if (!t.when || t.when(s)) active[t.id] = true; });
+    const active = {}, ut = state.tasks || {}, skipped = [];
+    Object.values(tpl).forEach((t) => {
+      if (t.when && !t.when(s)) return;
+      if (ut[t.id] && ut[t.id].skip && t.phase !== 'ms') skipped.push({ id: t.id, name: t.name, phase: t.phase }); // 사용자가 제외한 공정
+      else active[t.id] = true;
+    });
     const resolve = (id, lag, depth) => {
       if (depth > 30 || !tpl[id]) return [];
       if (active[id]) return [[id, lag]];
       return tpl[id].deps(s).flatMap(([d]) => resolve(d, 0, depth + 1)); // 제외된 공정의 제작·양생 대기는 승계하지 않음
     };
     const customIds = (state.customTasks || []).map((c) => c.id);
-    return Object.values(tpl).filter((t) => active[t.id]).map((t) => {
+    const list = Object.values(tpl).filter((t) => active[t.id]).map((t) => {
       let raw = t.deps(s);
+      const u = ut[t.id] || {};
+      if (u.depDel) raw = raw.filter(([d]) => !u.depDel.includes(d));
+      if (u.depAdd) raw = raw.concat(u.depAdd.filter((d) => tpl[d]).map((d) => [d, 0]));
       if (t.id === 'b_finish') raw = raw.concat(customIds.map((id) => [id, 0]));
       const m = {};
       raw.flatMap(([d, l]) => resolve(d, l || 0, 0)).forEach(([d, l]) => { if (d !== t.id) m[d] = Math.max(m[d] ?? 0, l); });
       return Object.assign({}, t, { baseDur: Math.max(1, t.dur(s)), deps: Object.entries(m) });
     });
+    list.skipped = skipped;
+    return list;
   }
 
   function schedule(state, DATA, sim, today) {
@@ -90,6 +99,11 @@
       t.status = u.status || 'todo';
       if (today && t.status === 'todo' && t.phase !== 'ms') st = Math.max(st, today); // 아직 시작 안 한 일은 오늘 이후로 재예측
       t.es = cal.next(st, c);
+      t.conflict = [];
+      if (u.fix) { // 업체 공정표에 맞춰 시작일을 직접 지정
+        t.es = cal.next(d2n(u.fix), c);
+        t.conflict = t.deps.filter(([d, l]) => byId[d].ef + 1 + l > t.es).map(([d]) => d);
+      }
       t.dur = Math.max(1, u.dur || t.baseDur) + (u.delay || 0) + ((sim && sim[id]) || 0);
       t.ef = cal.add(t.es, t.dur, c);
       if (t.status === 'done' && u.actualEnd) { t.ef = d2n(u.actualEnd); t.es = u.actualStart ? d2n(u.actualStart) : Math.min(t.es, t.ef); }
@@ -112,7 +126,7 @@
     const critical = new Set();
     (function trace(id) { if (critical.has(id)) return; critical.add(id); byId[id].drivers.forEach(trace); })(last.id);
     tasks.forEach((t) => (t.critical = critical.has(t.id)));
-    return { tasks, byId, end: last.ef, deadline, margin: cal.diff(last.ef, deadline, 'work'), critical, s, cal };
+    return { skipped: list.skipped, tasks, byId, end: last.ef, deadline, margin: cal.diff(last.ef, deadline, 'work'), critical, s, cal };
   }
 
   // 특정 공정이 n일 늦어질 때의 영향 분석
