@@ -13,6 +13,7 @@
       const w = dow(n);
       if (w === 0 && !state.sunWork) return false;
       if (w === 6 && !state.satWork) return false;
+      if (c === 'noise' && w === 6 && state.noiseSat === false) return false; // 소음 공정만 토요일 금지
       return !HOLIDAYS.has(n);
     };
     const next = (n, c) => { while (!isWork(n, c)) n++; return n; };
@@ -90,7 +91,7 @@
       succ[id].forEach(([x]) => { if (--indeg[x] === 0) q.push(x); });
     }
     const planStart = d2n(state.planStart), buildStart = d2n(state.buildStart), deadline = d2n(state.deadline), move = d2n(state.moveDate);
-    const calOf = (t) => (t.phase === 'build' ? 'work' : 'all');
+    const calOf = (t) => (t.phase === 'build' ? (t.noise ? 'noise' : 'work') : 'all');
     order.forEach((id) => {
       const t = byId[id], c = calOf(t), u = (state.tasks && state.tasks[id]) || {};
       let st = t.phase === 'prep' ? planStart : t.phase === 'build' ? buildStart : move;
@@ -162,6 +163,31 @@
     return { lines, lo, hi, reserve, totalLo: lo + reserve[0], totalHi: hi + reserve[1] };
   }
 
-  const api = { d2n, n2d, dow, mkCal, choices, buildTasks, schedule, impact, related, budget, HOLIDAYS };
+  // 세 방향 병합: base(마지막으로 맞춘 상태)에서 내 변경(l)과 서버 변경(r)을 합친다. 같은 값을 둘 다 바꿨으면 내 것 우선.
+  function merge3(b, l, r) {
+    const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    if (eq(l, b)) return r;
+    if (eq(r, b) || eq(l, r)) return l;
+    const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+    const isRecs = (x) => Array.isArray(x) && x.every((i) => i && typeof i === 'object' && 'id' in i);
+    if (isObj(l) && isObj(r)) {
+      const bb = isObj(b) ? b : {}, out = {};
+      new Set([...Object.keys(l), ...Object.keys(r)]).forEach((k) => {
+        const inL = k in l, inR = k in r, inB = k in bb;
+        if (inL && inR) out[k] = merge3(bb[k], l[k], r[k]);
+        else if (inL) { if (!inB || !eq(l[k], bb[k])) out[k] = l[k]; } // 서버에서 지웠고 나는 안 건드렸으면 삭제 유지
+        else if (!inB || !eq(r[k], bb[k])) out[k] = r[k];
+      });
+      return out;
+    }
+    if (isRecs(l) && isRecs(r)) { // id가 있는 목록(업체·일지·지급 등)은 항목 단위로 합친다
+      const m = (a) => Object.fromEntries((Array.isArray(a) ? a : []).map((i) => [i.id, i]));
+      const mo = merge3(m(b), m(l), m(r)), ids = [...r.map((i) => i.id), ...l.map((i) => i.id).filter((id) => !r.some((x) => x.id === id))];
+      return ids.filter((id) => id in mo).map((id) => mo[id]);
+    }
+    return l;
+  }
+
+  const api = { merge3, d2n, n2d, dow, mkCal, choices, buildTasks, schedule, impact, related, budget, HOLIDAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -18,6 +18,10 @@ sudo chmod -R a+rX "$WEB_ROOT"
 # Oracle Linux(SELinux)에서는 nginx가 읽을 수 있도록 보안 문맥을 맞춘다
 if command -v restorecon >/dev/null 2>&1; then sudo restorecon -R "$WEB_ROOT" || true; fi
 
+# 함께 쓰기 서버: 실행 파일을 고정 경로에 두고, 서비스가 등록돼 있으면 다시 시작한다 (기록은 /var/lib/interior-pm 에 그대로 남는다)
+sudo install -D -m 644 "$SRC/deploy/server.js" /opt/interior-pm/server.js
+if systemctl list-unit-files 2>/dev/null | grep -q '^interior-pm.service'; then sudo systemctl restart interior-pm; fi
+
 sudo nginx -t
 sudo systemctl reload nginx
 echo "배포 완료: $WEB_ROOT ($(git -C "$SRC" log -1 --format='%h %s'))"
