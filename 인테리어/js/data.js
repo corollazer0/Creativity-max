@@ -270,12 +270,13 @@
       check: ['바닥·문틀 보양 요청', '가전 설치(에어컨·세탁기·인덕션)', '입주 후 1주일 내 추가 하자 정리해 업체에 전달'] },
   ];
 
-  // 자재 톤에서 가져온 저채도 팔레트 (돌·철·오크·청자·상록·황동)
+  // 한 계열(슬레이트~블루) 안에서 명도로 구분하는 팔레트
   const groups = {
-    prep: { label: '사전 준비', color: '#8E918A' }, struct: { label: '철거·구조', color: '#3F4541' }, mep: { label: '설비·전기', color: '#5C7482' },
-    carp: { label: '목공', color: '#94734F' }, tile: { label: '방수·타일·욕실', color: '#6C938A' }, finish: { label: '마감', color: '#1F5C4B' },
-    furn: { label: '가구', color: '#AD8A52' }, custom: { label: '추가 공정', color: '#7A7F5E' }, ms: { label: '입주', color: '#16201C' },
+    prep: { label: '사전 준비', color: '#98A2AE' }, struct: { label: '철거·구조', color: '#2B3440' }, mep: { label: '설비·전기', color: '#566477' },
+    carp: { label: '목공', color: '#7A8696' }, tile: { label: '방수·타일·욕실', color: '#3F8FA8' }, finish: { label: '마감', color: '#2F74D0' },
+    furn: { label: '가구', color: '#7FA6D9' }, custom: { label: '추가 공정', color: '#8E99A6' }, ms: { label: '입주', color: '#191F28' },
   };
+
 
 
   // 자재·사양 결정 목록: when 조건, 기준 공정(task)의 시작 lead일 전까지 선택·발주

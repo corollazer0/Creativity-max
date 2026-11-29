@@ -339,6 +339,7 @@
       <label>이사일<input type="date" data-c="sfield" data-k="moveDate" value="${state.moveDate}"></label><span></span>
       <label class="chk"><input type="checkbox" data-c="sbool" data-k="satWork" ${state.satWork ? 'checked' : ''}><span>토요일 작업 가능</span></label><label class="chk"><input type="checkbox" data-c="sbool" data-k="sunWork" ${state.sunWork ? 'checked' : ''}><span>일요일 작업 가능</span></label></div>
       <small class="muted">주말·공휴일 공사 가능 여부는 관리사무소 규정을 확인해 맞추세요. 일정이 즉시 다시 계산됩니다.</small></div>
+      <div class="card"><h3>포인트 색</h3><div class="sw">${[['blue', '블루', '#1B64DA'], ['mono', '모노', '#191F28'], ['green', '그린', '#0A7A5A']].map(([k, l, col]) => `<button class="${(state.accent || 'blue') === k ? 'on' : ''}" data-a="accent" data-k="${k}"><i style="background:${col}"></i>${l}</button>`).join('')}</div></div>
       <div class="card"><h3>공정 직접 추가</h3><form data-f="addCustom" class="form2"><label>이름<input name="name" required placeholder="예: 커튼·블라인드 설치"></label><label>기간(일)<input name="dur" type="number" min="1" value="1"></label>
       <label class="full">이 공정이 끝난 뒤에 시작<select name="dep">${opts}</select></label><button class="btn primary full">추가</button></form></div>
       <div class="card"><h3>데이터</h3><p class="muted">모든 내용은 이 기기의 브라우저에만 저장됩니다. 기기를 바꾸거나 가족과 공유하려면 파일로 내보낸 뒤 다른 기기에서 가져오세요.</p>
@@ -353,6 +354,7 @@
   // ── 렌더 ──
   function render(keep) {
     recalc();
+    document.documentElement.dataset.accent = state.accent || 'blue';
     const g = $('#gantt'), sh = $('#sheet .sheet-in');
     if (g) ui.scroll.gantt = g.scrollLeft;
     const shTop = sh ? sh.scrollTop : 0;
@@ -391,6 +393,7 @@
     sim: (d) => { ui.sim = +d.n; render(true); },
     task: (d) => { ui.sheet = d.id; ui.sel = d.id; render(); $('#sheet .sheet-in').scrollTop = 0; },
     close: () => { ui.sheet = null; render(); },
+    accent: (d) => mutate(() => { state.accent = d.k; }),
     adj: () => { ui.adj = !ui.adj; render(true); },
     intro: () => mutate(() => { state.introDone = true; }),
     undo: () => { if (undoSnap) { state = JSON.parse(undoSnap); undoSnap = null; save(); render(); toast('되돌렸습니다'); } },
