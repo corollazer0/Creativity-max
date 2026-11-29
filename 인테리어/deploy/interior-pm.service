@@ -1,0 +1,23 @@
+# 함께 쓰기(동기화) 서버 서비스
+# 설치: sudo cp interior-pm.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now interior-pm
+[Unit]
+Description=Interior PM sync server
+After=network.target
+
+[Service]
+# 비밀번호(숫자 6자리)는 여기서 바꾼다. 바꾼 뒤: sudo systemctl daemon-reload && sudo systemctl restart interior-pm
+Environment=PASSCODE=000000
+Environment=PORT=8787
+Environment=DATA_DIR=/var/lib/interior-pm
+ExecStart=/usr/bin/env node /opt/interior-pm/server.js
+Restart=always
+RestartSec=3
+# 전용 계정으로 실행하고, 기록 폴더만 쓸 수 있게 한다
+DynamicUser=yes
+StateDirectory=interior-pm
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

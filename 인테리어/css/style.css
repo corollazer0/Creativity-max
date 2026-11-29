@@ -345,3 +345,18 @@ input.auto { color: var(--mut); }
   body { background: #fff; padding: 0; } main { max-width: none; padding: 0; } h1 { font-size: 18px; }
   .card { box-shadow: none; padding: 0; } .pt { font-size: 11.5pt; } .pt tr { break-inside: avoid; }
 }
+
+/* 첫 화면, 일정 수정 버튼, 기타 */
+body.locked { overflow: hidden; } body.locked main, body.locked .nav, body.locked .top { visibility: hidden; }
+#gate:empty { display: none; }
+#gate { position: fixed; inset: 0; z-index: 80; background: var(--bg); display: grid; place-items: center; padding: 24px; overflow: auto; }
+.gate { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; }
+.gate h1 { font-size: 30px; margin: 0; } .gate p { margin: 0 0 6px; color: var(--ink-2); font-size: 14.5px; }
+.gate input { background: var(--surface); font-size: 17px; min-height: 52px; } .gate input[name=pass] { letter-spacing: .4em; }
+.gate .btn { min-height: 52px; font-size: 16px; }
+.btn.edit { margin: 0 0 12px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--brand); color: var(--brass-text); }
+.adj { background: var(--bg); border-radius: 14px; padding: 4px 14px 14px; margin-bottom: 12px; }
+.adj .btn.ghost { background: none; }
+.lnk { color: var(--brass-text); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+a.btn { text-decoration: none; }
+.mat .row { border-bottom: 1px solid var(--line); }

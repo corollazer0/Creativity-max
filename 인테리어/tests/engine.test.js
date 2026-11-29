@@ -38,4 +38,19 @@ a = base(); a.tasks = { b_film: { skip: true } }; ra = E.schedule(a, DATA); asse
 a = base(); a.tasks = { b_elec2: { depAdd: ['b_floor'] }, b_wall: { depDel: ['b_tile'] } }; ra = E.schedule(a, DATA);
 assert(ra.byId.b_elec2.es > ra.byId.b_floor.ef && !ra.byId.b_wall.deps.some(([d]) => d === 'b_tile'));
 a = base(); a.tasks = { b_demo: { depAdd: ['b_carp'] } }; assert(E.schedule(a, DATA).tasks.length > 20, '순환이 생겨도 계산은 계속');
+// 소음 공정 토요일 금지
+a = base(); a.noiseSat = false; ra = E.schedule(a, DATA);
+ra.tasks.filter((t) => t.noise).forEach((t) => { for (let n = t.es; n <= t.ef; n++) if (E.dow(n) === 6) assert(n < t.es || n > t.ef || !ra.cal.isWork(n, 'noise')); assert(E.dow(t.es) !== 6 && E.dow(t.ef) !== 6, t.name + ' 토요일 작업'); });
+assert(ra.end >= r.end);
+// 동기화 병합
+const M = E.merge3;
+const b0 = { decisions: { a: { choice: 'x' } }, vendors: [{ id: 'v1', name: 'A' }, { id: 'v2', name: 'B' }], contract: 0 };
+const mine = { decisions: { a: { choice: 'x' }, b: { choice: 'm' } }, vendors: [{ id: 'v1', name: 'A', picked: true }, { id: 'v2', name: 'B' }, { id: 'v3', name: 'C' }], contract: 0 };
+const theirs = { decisions: { a: { choice: 'y' } }, vendors: [{ id: 'v1', name: 'A', memo: 'hi' }, { id: 'v4', name: 'D' }], contract: 5000 };
+const mg = M(b0, mine, theirs);
+assert.deepStrictEqual(mg.decisions, { a: { choice: 'y' }, b: { choice: 'm' } });
+assert.deepStrictEqual(mg.vendors, [{ id: 'v1', name: 'A', picked: true, memo: 'hi' }, { id: 'v4', name: 'D' }, { id: 'v3', name: 'C' }], '추가·수정은 합치고 상대가 지운 v2는 삭제');
+assert.strictEqual(mg.contract, 5000);
+assert.deepStrictEqual(M(b0, b0, theirs), theirs); assert.deepStrictEqual(M(b0, mine, b0), mine);
+assert.strictEqual(M({ x: 1 }, { x: 2 }, { x: 3 }).x, 2, '같은 값을 둘 다 바꾸면 내 것');
 console.log('OK');

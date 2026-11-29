@@ -1,4 +1,4 @@
-# 우리집 인테리어 PM — nginx 설정 예시 (정적 파일만 서빙, 백엔드 없음)
+# 우리집 인테리어 PM — nginx 설정 예시 (화면 파일 서빙 + 함께 쓰기 서버 연결)
 # 사용: sudo cp nginx.conf.example /etc/nginx/conf.d/interior-pm.conf  (Ubuntu는 sites-available 에 두고 sites-enabled 로 링크해도 됨)
 #       server_name 을 내 도메인 또는 서버 IP로 바꾼 뒤  sudo nginx -t && sudo systemctl reload nginx
 server {
@@ -24,6 +24,12 @@ server {
 
     location / {
         try_files $uri $uri/ =404;
+    }
+    # 함께 쓰기(동기화) 서버로 전달. 서버를 띄우지 않으면 앱은 기기별 저장으로 동작한다.
+    location /api/ {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header X-Real-IP $remote_addr;   # 비밀번호 오입력 잠금이 접속자별로 걸리도록
+        client_max_body_size 5m;                   # 사진 업로드
     }
     location ~ /\. {                    # .git 등 숨김 파일 차단
         deny all;
