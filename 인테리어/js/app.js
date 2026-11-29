@@ -185,40 +185,75 @@
     <p class="hint">막대는 계획 기간, 뒤로 이어진 가는 선은 여유(그만큼 늦어져도 완공에 영향 없음), 빨간 테두리는 핵심 경로입니다. 공정을 누르면 상세·검수 항목·지연 영향 분석이 열리고, 그 공정의 앞뒤 연결선이 표시됩니다.</p>
     <div class="legend">${Object.entries(D.groups).map(([, g]) => `<span><i style="background:${g.color}"></i>${g.label}</span>`).join('')}</div>`;
   }
+  // 선후행 관계도: 위에서 아래로 흐르는 단계별 배치. 같은 줄은 같은 시기에 진행할 수 있는 일.
   function graph() {
     const tasks = S.tasks.filter((t) => ui.gFilter === 'all' || (ui.gFilter === 'prep' ? t.phase === 'prep' : t.phase !== 'prep'));
-    const inSet = new Set(tasks.map((t) => t.id)), layer = {}, cols = [];
-    tasks.forEach((t) => { layer[t.id] = Math.max(-1, ...t.deps.filter(([d]) => inSet.has(d)).map(([d]) => layer[d])) + 1; (cols[layer[t.id]] = cols[layer[t.id]] || []).push(t); });
-    const vert = window.innerWidth < 700, W = vert ? 88 : 124, H = vert ? 56 : 52, GX = vert ? 6 : 40, GY = vert ? 30 : 12, pos = {};
-    const maxN = Math.max(...cols.map((c) => c.length));
-    cols.forEach((col, li) => {
-      const key = vert ? 'x' : 'y';
-      col.sort((a, b) => { const av = (x) => { const p = x.deps.filter(([d]) => pos[d]).map(([d]) => pos[d][key]); return p.length ? p.reduce((m, y) => m + y, 0) / p.length : 0; }; return av(a) - av(b) || a.es - b.es; });
-      col.forEach((t, i) => (pos[t.id] = vert ? { x: 8 + (i + (maxN - col.length) / 2) * (W + GX), y: 8 + li * (H + GY) } : { x: 8 + li * (W + GX), y: 8 + i * (H + GY) }));
+    const inSet = new Set(tasks.map((t) => t.id)), anc = {}, deps = {}, succ = {}, layer = {};
+    tasks.forEach((t) => { // 건너뛰는 중복 연결은 숨긴다 (A→B→C가 있으면 A→C 생략). 대기 기간이 있는 연결은 유지.
+      const ds = t.deps.filter(([d]) => inSet.has(d)), a = new Set();
+      ds.forEach(([d]) => { a.add(d); anc[d].forEach((x) => a.add(x)); });
+      anc[t.id] = a; succ[t.id] = [];
+      deps[t.id] = ds.filter(([d, l]) => l > 0 || !ds.some(([d2]) => d2 !== d && anc[d2].has(d)));
+      deps[t.id].forEach(([d]) => succ[d].push(t.id));
+      layer[t.id] = Math.max(-1, ...deps[t.id].map(([d]) => layer[d])) + 1;
     });
-    const gw = 16 + (vert ? maxN : cols.length) * (W + GX) - GX, gh = 16 + (vert ? cols.length : maxN) * (H + GY) - GY;
-    const rel = ui.sel && S.byId[ui.sel] ? E.related(S, ui.sel) : null;
+    const cols = []; tasks.forEach((t) => (cols[layer[t.id]] = cols[layer[t.id]] || []).push(t));
+    for (let li = 0; li < cols.length - 1; li++) { // 한 줄에 3개까지: 여유 있는 일은 다음 줄로 내린다
+      while (cols[li].length > 3) {
+        const c = cols[li].filter((t) => succ[t.id].length && succ[t.id].every((x) => layer[x] > li + 1)).sort((a, b) => b.float - a.float)[0];
+        if (!c) break; cols[li] = cols[li].filter((t) => t !== c); cols[li + 1].push(c); layer[c.id] = li + 1;
+      }
+    }
+    const cw = Math.min(window.innerWidth, 920) - (window.innerWidth < 700 ? 0 : 32), LP = 22, GX = 10, H = 62, GY = 46, pos = {};
+    cols.forEach((col, li) => {
+      const frac = (x) => { const p = deps[x.id].filter(([d]) => pos[d]).map(([d]) => (pos[d].x + pos[d].w / 2) / cw); return p.length ? p.reduce((m, v) => m + v, 0) / p.length : 0.5; };
+      col.sort((a, b) => frac(a) - frac(b) || a.es - b.es);
+      const n = col.length, w = Math.min(150, (cw - LP * 2 - (n - 1) * GX) / n), x0 = (cw - (n * w + (n - 1) * GX)) / 2;
+      col.forEach((t, i) => (pos[t.id] = { x: x0 + i * (w + GX), y: 14 + li * (H + GY), w, i, n }));
+    });
+    const gh = 28 + cols.length * (H + GY) - GY;
+    const rel = ui.sel && inSet.has(ui.sel) ? E.related(S, ui.sel) : null;
     const cls = (id) => (!rel ? '' : id === ui.sel ? 'sel' : rel.up.has(id) ? 'up' : rel.down.has(id) ? 'down' : 'dim');
-    let edges = '';
-    tasks.forEach((t) => t.deps.forEach(([d, lag]) => {
-      if (!pos[d]) return; const a = pos[d], b = pos[t.id], x1 = vert ? a.x + W / 2 : a.x + W, y1 = vert ? a.y + H : a.y + H / 2, x2 = vert ? b.x + W / 2 : b.x, y2 = vert ? b.y : b.y + H / 2;
-      let c = t.critical && S.byId[d].critical && t.drivers.includes(d) ? 'crit' : '';
-      if (rel) { const ca = cls(d), cb = cls(t.id); c = (ca === 'up' || ca === 'sel') && (cb === 'up' || cb === 'sel') ? 'up' : (ca === 'down' || ca === 'sel') && (cb === 'down' || cb === 'sel') ? 'down' : 'dim'; }
-      edges += `<path class="${c}" d="M${x1},${y1} C${vert ? x1 : x1 + GX / 2},${vert ? y1 + GY / 2 : y1} ${vert ? x2 : x2 - GX / 2},${vert ? y2 - GY / 2 : y2} ${x2},${y2}"/>${lag ? `<text class="${c}" x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 + (vert ? 3 : -3)}">+${lag}일</text>` : ''}`;
-    }));
-    const nodes = tasks.map((t) => `<button class="node ${cls(t.id)} ${t.status} ${t.critical ? 'crit' : ''}" data-a="gsel" data-id="${t.id}" style="left:${pos[t.id].x}px;top:${pos[t.id].y}px;width:${W}px;height:${H}px;border-left-color:${D.groups[t.grp].color}">
-      <b>${esc(t.name)}</b><small>${fd(t.es)} · ${t.dur}일${t.status === 'done' ? ' ✓' : ''}</small></button>`).join('');
-    let info = '<p class="hint">공정을 누르면 <b class="c-up">먼저 끝나야 하는 일(파랑)</b>과 <b class="c-down">이 공정이 늦으면 영향받는 일(주황)</b>이 표시됩니다. 선 위의 「+N일」은 제작·양생 대기 기간입니다.</p>';
+    const path = (pts) => { // 직각으로 꺾이는 선, 모서리는 둥글게
+      const q = pts.filter((p, k) => !k || p[0] !== pts[k - 1][0] || p[1] !== pts[k - 1][1]); let d = `M${q[0][0]},${q[0][1]}`;
+      for (let k = 1; k < q.length; k++) {
+        const [x, y] = q[k], [px, py] = q[k - 1], nx = q[k + 1];
+        if (!nx) { d += `L${x},${y}`; break; }
+        const r = Math.min(7, Math.hypot(x - px, y - py) / 2, Math.hypot(nx[0] - x, nx[1] - y) / 2), ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx[0] - x), vy = Math.sign(nx[1] - y);
+        d += `L${x - ux * r},${y - uy * r}Q${x},${y} ${x + vx * r},${y + vy * r}`;
+      }
+      return d;
+    };
+    let txt = '';
+    const lanes = { L: 0, R: 0 }, out = { '': '', crit: '', dim: '', up: '', down: '' };
+    tasks.forEach((t) => {
+      const b = pos[t.id], inc = deps[t.id].slice().sort((p, q) => pos[p[0]].x - pos[q[0]].x);
+      inc.forEach(([d, lag], k) => {
+        const a = pos[d], sx = a.x + a.w / 2, sb = a.y + H, ex = b.x + (b.w * (k + 1)) / (inc.length + 1), tt = b.y - 2;
+        const mid = sb + GY * (a.n > 1 ? 0.24 + (0.36 * a.i) / (a.n - 1) : 0.42);
+        let pts = [[sx, sb], [sx, mid], [ex, mid], [ex, tt]];
+        if (layer[t.id] > layer[d] + 1) { const side = (sx + ex) / 2 < cw / 2 ? 'L' : 'R', n = lanes[side]++ % 3, lx = side === 'L' ? 5 + n * 6 : cw - 5 - n * 6, m2 = b.y - GY * 0.2 - n * 3; pts = [[sx, sb], [sx, mid], [lx, mid], [lx, m2], [ex, m2], [ex, tt]]; }
+        let c = t.critical && S.byId[d].critical && t.drivers.includes(d) ? 'crit' : '';
+        if (rel) { const ca = cls(d), cb = cls(t.id); c = (ca === 'up' || ca === 'sel') && (cb === 'up' || cb === 'sel') ? 'up' : (ca === 'down' || ca === 'sel') && (cb === 'down' || cb === 'sel') ? 'down' : 'dim'; }
+        out[c] += `<path class="${c}" marker-end="url(#ar-${c || 'n'})" d="${path(pts)}"/>`;
+        if (lag) txt += `<text class="${c}" x="${ex + 6}" y="${tt - 6}">${lag}일 대기</text>`;
+      });
+    });
+    const mk = ['n', 'crit', 'dim', 'up', 'down'].map((k) => `<marker id="ar-${k}" class="${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0.5 L8,4 L0,7.5z"/></marker>`).join('');
+    const nodes = tasks.map((t) => `<button class="node ${cls(t.id)} ${t.status} ${t.critical ? 'crit' : ''}" data-a="gsel" data-id="${t.id}" style="left:${pos[t.id].x}px;top:${pos[t.id].y}px;width:${pos[t.id].w}px;height:${H}px">
+      <i style="background:${D.groups[t.grp].color}"></i><b>${esc(t.name)}</b><small>${fd(t.es).split('(')[0]} · ${t.dur}일${t.status === 'done' ? ' · 완료' : t.status === 'doing' ? ' · 진행 중' : ''}</small></button>`).join('');
+    let info = '';
     if (rel) {
       const t = S.byId[ui.sel], im = E.impact(state, D, t.id, ui.sim, TODAY());
-      info = `<div class="gpanel"><div><b>${esc(t.name)}</b><small>${fd(t.es)}~${fd(t.ef)} · 여유 ${t.float}일 · <span class="c-up">선행 ${rel.up.size}</span> · <span class="c-down">후행 ${rel.down.size}</span></small>
-        <small class="${marginCls(im.margin)}">${ui.sim}일 늦으면 → 뒤 일정 ${im.moved.length}개 이동, 완공 ${fd(im.endAfter)} (${marginTxt(im.margin)})</small></div>
+      info = `<div style="height:96px"></div><div class="gpanel"><div><b>${esc(t.name)}</b><small>${fd(t.es)}~${fd(t.ef)} · 여유 ${t.float}일 · <span class="c-up">먼저 ${rel.up.size}</span> · <span class="c-down">다음 ${rel.down.size}</span></small>
+        <small class="${marginCls(im.margin)}">${ui.sim}일 늦으면 뒤 일정 ${im.moved.length}개 이동, 완공 ${fd(im.endAfter)} (${marginTxt(im.margin)})</small></div>
         <div class="gp-b"><button class="btn primary small" data-a="task" data-id="${t.id}">상세·영향</button><button class="btn ghost small" data-a="gsel" data-id="">해제</button></div></div>`;
     }
     const f = [['build', '공사'], ['prep', '준비'], ['all', '전체']];
-    return `<div class="seg small">${f.map(([k, l]) => `<button class="${ui.gFilter === k ? 'on' : ''}" data-a="gfilter" data-k="${k}">${l}</button>`).join('')}
-      <button class="${ui.gFit ? 'on' : ''}" data-a="gfit">한눈에 보기</button></div>
-      <div class="graph ${ui.gFit ? 'fit' : ''}" id="graph"><div class="graph-in" data-w="${gw}" data-h="${gh}" style="width:${gw}px;height:${gh}px"><svg width="${gw}" height="${gh}">${edges}</svg>${nodes}</div></div>${rel ? '<div style="height:90px"></div>' : ''}${info}`;
+    return `<div class="seg small">${f.map(([k, l]) => `<button class="${ui.gFilter === k ? 'on' : ''}" data-a="gfilter" data-k="${k}">${l}</button>`).join('')}</div>
+      <div class="glegend"><span><svg width="26" height="10"><path d="M1,5 H19" /><path class="h" d="M18,1.5 L25,5 L18,8.5z"/></svg>위에서 아래로 진행</span><span><i class="k-row"></i>같은 줄은 같은 시기</span><span><i class="k-crit"></i>늦으면 완공이 밀림</span></div>
+      <p class="hint">공정을 누르면 <b class="c-up">먼저 끝나야 하는 일</b>과 <b class="c-down">이 공정이 늦으면 밀리는 일</b>이 색으로 표시됩니다.</p>
+      <div class="graph"><div class="graph-in" style="width:${cw}px;height:${gh}px"><svg width="${cw}" height="${gh}"><defs>${mk}</defs>${out.dim}${out['']}${out.crit}${out.up}${out.down}${txt}</svg>${nodes}</div></div>${info}`;
   }
   function simBox(t, im) {
     return `<div class="sim"><b>이 일이 늦어지면?</b><div class="seg small">${[1, 2, 3, 5, 7].map((n) => `<button class="${ui.sim === n ? 'on' : ''}" data-a="sim" data-n="${n}">+${n}일</button>`).join('')}</div>
@@ -368,13 +403,8 @@
     if (ui.sheet && keep) $('#sheet .sheet-in').scrollTop = shTop;
     const g2 = $('#gantt');
     if (g2) g2.scrollLeft = ui.scroll.gantt != null ? ui.scroll.gantt : Math.max(0, (Math.max(TODAY(), E.d2n(state.buildStart)) - +g2.dataset.min - 2) * +g2.dataset.dw);
-    fitGraph();
   }
-  function fitGraph() {
-    const g = $('#graph'); if (!g) return; const inn = g.firstElementChild, w = +inn.dataset.w, h = +inn.dataset.h;
-    if (ui.gFit) { const k = Math.min(1.25, g.clientWidth / w); inn.style.transform = `scale(${k})`; g.style.height = h * k + 'px'; } else { inn.style.transform = ''; g.style.height = Math.min(h + 12, 560) + 'px'; }
-  }
-  window.addEventListener('resize', fitGraph);
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (ui.view === 'schedule' && ui.sch === 'graph') render(true); }, 150); });
   const mutate = (fn, keep) => { fn(); save(); render(keep !== false); };
 
   // ── 동작 ──
