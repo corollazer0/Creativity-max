@@ -117,4 +117,34 @@ assert(Math.abs(innerArea / D.unit.exclusive - 1) < 0.03, `실내 ${innerArea}�
 // 모든 개구부는 실제 벽선 위에 있다
 const lines = C.wallLines(D.rooms); D.openings.forEach((o) => assert(lines.some((l) => l.axis === o.axis && l.c === o.c && l.iv.some(([s0, e0]) => o.a0 >= s0 && o.a1 <= e0)), `${o.id}가 벽선 위에 없음`));
 assert.strictEqual(D.openings.find((o) => o.id === 'o_bed2_win').c, 10700, '침실2 창은 현관 쪽 바깥벽');
+
+// ── 배치 도우미 ──
+{
+  const P = C.wallPieces(D.rooms, D.openings, 2300), room = (id) => D.rooms.find((r) => r.id === id);
+  // 방 안에서 볼 자리: 모든 방에 하나 이상, 자리는 방 안, 바라보는 선은 방 밖으로 나가지 않는다
+  D.rooms.forEach((r) => { const v = C.viewpoints(r, D.openings, []); assert(v.length >= 1, r.id);
+    v.forEach((p) => { assert(C.inPoly(p.x, p.y, r.pts), `${r.id} 자리가 방 밖`); for (let k = 0.05; k < 1; k += 0.05) assert(C.inPoly(p.x + (p.tx - p.x) * k, p.y + (p.ty - p.y) * k, r.pts), `${r.id} 시선이 벽을 지남`); }); });
+  // 가구 위에는 서지 않고, 가구가 화면 안에 들어오는 자리를 먼저 고른다
+  const bed = { id: 'b', kind: 'bed', x: 3350, y: 1075, w: 1500, d: 2000, h: 950, rot: 0 };
+  const vb = C.viewpoints(room('r_bed1'), D.openings, [bed]);
+  vb.forEach((p) => assert(!C.satOverlap([[p.x - 1, p.y - 1], [p.x + 1, p.y - 1], [p.x + 1, p.y + 1], [p.x - 1, p.y + 1]], C.footprint(bed), 0), '침대 위에 섬'));
+  const a0 = Math.atan2(vb[0].ty - vb[0].y, vb[0].tx - vb[0].x), d0 = Math.atan2(bed.y - vb[0].y, bed.x - vb[0].x);
+  assert(Math.abs(Math.atan2(Math.sin(d0 - a0), Math.cos(d0 - a0))) < Math.PI / 4, '첫 자리에서 침대가 화면 안');
+  // ㄱ자 거실: 꺾인 벽 너머를 보지 않는다(위 시선 검사로 확인), 자리가 여러 개
+  assert(C.viewpoints(room('r_living'), D.openings, []).length >= 4);
+  // 빈 자리: 빈 방이면 겹치지 않는 자리, 이미 있는 가구와 겹치지 않음
+  const dr = { id: 'n', kind: 'drawer', x: 0, y: 0, w: 900, d: 450, h: 1000, rot: 0 };
+  const sp = C.freeSpot(room('r_bed1'), dr, [bed], P); assert(sp, '빈 자리 있음');
+  const placed = Object.assign({}, dr, sp); assert(!C.collisions([bed, placed], P).n, '빈 자리는 겹치지 않음');
+  assert(C.roomAt(D.rooms, sp.x, sp.y).id === 'r_bed1');
+  const huge = Object.assign({}, dr, { w: 6000, d: 6000 }); assert.strictEqual(C.freeSpot(room('r_bed1'), huge, [], P), null, '안 들어가면 null');
+  // 벽에 붙이기: 등지고 있는 벽에 뒷면을 댄다(이미 벽에 파묻혀 있어도 밖으로 뺀다)
+  const sofa = { id: 's', kind: 'sofa', x: 4250, y: 7900, w: 2200, d: 900, h: 830, rot: 180 };
+  const s1 = C.wallSnap(sofa, P); assert.deepStrictEqual([s1.x, s1.y, s1.rot, s1.wall], [4250, 8400 - 75 - 450, 180, 'down']);
+  assert(!C.collisions([Object.assign({}, sofa, s1)], P).s, '붙인 뒤 벽에 걸리지 않음');
+  // 등진 벽이 멀면 가장 가까운 벽으로 돌려서 붙인다
+  const b2 = C.wallSnap({ id: 'b2', kind: 'bed', x: 3000, y: 3000, w: 1500, d: 2000, h: 950, rot: 0 }, P); assert.deepStrictEqual([b2.y, b2.rot, b2.wall], [4200 - 75 - 1000, 180, 'down']);
+  // 기울어진 가구는 가까운 90° 단위로 바로 세운다
+  assert.strictEqual(C.wallSnap(Object.assign({}, bed, { rot: 10 }), P).rot, 0);
+}
 console.log('sim-core: 모든 테스트 통과');

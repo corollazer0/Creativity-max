@@ -6,9 +6,11 @@ import * as T from '../vendor/three-bundle.js';
 const C = window.SIMCORE, D = window.DATA, MM = 0.001;
 const ROOMS = D.rooms, OPEN = D.openings;
 const FACES = { S: ['남향', 0], E: ['동향', 90], N: ['북향', 180], W: ['서향', -90] }; // 발코니(평면도 왼쪽)가 향하는 방향
-let ctx = null, host = null, R = null, scene, camP, camO, cam, controls, shellG, furnG, sun, hemi, pmremEnv, skyTex, ground, pt = null, ptOn = false;
+let ctx = null, host = null, R = null, scene, camP, camO, cam, controls, shellG, furnG, sun, hemi, lamp, pmremEnv, skyTex, ground, pt = null, ptOn = false;
 let pieces = [], piecesFull = [], frameReq = 0, ro = null, lastSig = {}, simCache = null, hit = [];
-const ui = { mode: 'top', cut: false, tab: 'furn', sel: null, walk: 'r_living', time: 13, full: false, ptTarget: 300, kind: 'bed' };
+const ui = { mode: 'top', cut: false, tab: 'furn', sel: null, walk: 'r_living', vp: 0, hfov: 82, hinted: {}, time: 13, full: false, ptTarget: 300, kind: 'bed' };
+const EYE = 1.5; // 방 안에서 볼 때 눈높이(m)
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const st = () => ctx.state;
 const sim = () => { const s = st(); s.sim = s.sim || {}; const m = s.sim; m.items = m.items || []; m.surf = m.surf || {}; m.mats = m.mats || {}; return m; };
 const S0 = () => (st().sim || { items: [], surf: {}, mats: {} });
@@ -16,7 +18,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (q) => host.querySelector(q);
 const mm = (v) => `${Math.round(v).toLocaleString()}mm`;
 const roomName = (id) => (ROOMS.find((r) => r.id === id) || {}).name || '';
+const kindOf = (it) => C.KINDS[it.kind] || C.KINDS.box;
 const commit = (fn) => { ctx.commit(() => fn(sim())); panel(); }; // 내가 바꾼 것은 패널을 바로 다시 그린다
+const HINT = { top: '가구를 눌러 고르고 끌어서 옮기기 · 두 손가락으로 확대', orbit: '끌어서 돌려 보기 · 두 손가락으로 확대 · 가구는 끌어서 옮기기', walk: '끌어서 둘러보기 · 바닥을 누르면 그리로 이동 · 가구는 끌어서 옮기기' };
 
 // ── 재질 ──
 const matCache = new Map(), texCache = new Map();
@@ -108,7 +112,8 @@ function buildFurn() {
       if (p.s === 'box') m = box(p.w * MM, p.h * MM, p.d * MM, itemMat(it, p.m), p.x * MM, p.y * MM, p.z * MM);
       else { m = new T.Mesh(new T.CylinderGeometry(p.r * MM, p.r * MM, p.len * MM, 40), itemMat(it, p.m)); m.position.set(p.x * MM, p.y * MM, p.z * MM); if (p.axis === 'z') m.rotation.x = Math.PI / 2; m.castShadow = true; }
       m.userData.id = it.id; hit.push(m); g.add(m); });
-    if (ui.sel === it.id || bad[it.id]) { const e = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(it.w * MM + 0.02, it.h * MM + 0.02, it.d * MM + 0.02)), new T.LineBasicMaterial({ color: bad[it.id] ? 0xe5484d : 0x2f74d0 }));
+    const walk = ui.mode === 'walk', red = bad[it.id] && !walk;
+    if (ui.sel === it.id || red) { const e = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(it.w * MM + 0.02, it.h * MM + 0.02, it.d * MM + 0.02)), new T.LineBasicMaterial({ color: red ? 0xe5484d : 0x2f74d0 }));
       e.position.y = it.h * MM / 2; g.add(e); }
     g.position.set(it.x * MM, (+it.z || 0) * MM, it.y * MM); g.rotation.y = -((+it.rot || 0) * Math.PI) / 180; furnG.add(g);
   });
@@ -120,10 +125,10 @@ function sunDir() { // 발코니 방향과 시간으로 해의 방향(평면 좌
 }
 function placeSun() { const c = new T.Vector3(5.35, 0, 4.2), d = sunDir(); sun.position.copy(c).addScaledVector(d, 20); sun.target.position.copy(c); sun.target.updateMatrixWorld(); }
 function rebuild(force) {
-  const s = S0(), sig = { shell: JSON.stringify([s.ceil, s.surf, s.mats, ui.mode === 'walk', ui.cut]), furn: JSON.stringify([s.items, ui.sel, s.mats, s.ceil]) };
+  const s = S0(), sig = { shell: JSON.stringify([s.ceil, s.surf, s.mats, ui.mode === 'walk', ui.cut]), furn: JSON.stringify([s.items, ui.sel, s.mats, s.ceil, ui.mode === 'walk']) };
   if (force || sig.shell !== lastSig.shell) buildShell();
   if (force || sig.furn !== lastSig.furn || sig.shell !== lastSig.shell) buildFurn();
-  lastSig = sig; placeSun(); if (pt && ptOn) ptScene(); invalidate();
+  lastSig = sig; placeSun(); placeLamp(); if (pt && ptOn) ptScene(); invalidate();
 }
 
 // ── 카메라 ──
@@ -135,36 +140,72 @@ function setMode(mode) {
   if (mode === 'top') { camO.position.set(5.35, 30, 3.75); camO.up.set(0, 0, -1); camO.lookAt(5.35, 0, 3.75); controls.target.set(5.35, 0, 3.75); controls.enableRotate = false; controls.screenSpacePanning = true;
     controls.mouseButtons = { LEFT: T.MOUSE.PAN, MIDDLE: T.MOUSE.DOLLY, RIGHT: T.MOUSE.PAN }; controls.touches = { ONE: T.TOUCH.PAN, TWO: T.TOUCH.DOLLY_PAN }; controls.minZoom = 0.6; controls.maxZoom = 6; fitOrtho(); }
   else if (mode === 'orbit') { camP.fov = 45; camP.up.set(0, 1, 0); camP.position.set(5.35 + 2, 11.5, 4.2 + 10.5); controls.target.set(5.35, 0.4, 4.2); controls.maxPolarAngle = Math.PI * 0.48; controls.minDistance = 2; controls.maxDistance = 30; }
-  else { // 방 가운데 눈높이에서, 가장 멀리 트인 쪽을 바라본다
-    const r = ROOMS.find((x) => x.id === ui.walk) || ROOMS[0], c = center(r), cl = C.clearance({ x: c[0], y: c[1], w: 10, d: 10, h: 1500, rot: 0 }, C.wallPieces(ROOMS, OPEN, +S0().ceil || C.CEIL));
-    // 창이 있는 방은 가장 큰 창 쪽을, 없으면 가장 멀리 트인 쪽을 본다
-    const win = OPEN.filter((o) => (o.kind === 'window' || o.kind === 'slide') && C.edges(r.pts).some(([p, q]) => (o.axis === 'h' ? p[1] === o.c && q[1] === o.c && Math.min(p[0], q[0]) <= o.a0 && Math.max(p[0], q[0]) >= o.a1 : p[0] === o.c && q[0] === o.c && Math.min(p[1], q[1]) <= o.a0 && Math.max(p[1], q[1]) >= o.a1))).sort((a, b) => (b.a1 - b.a0) - (a.a1 - a.a0))[0];
-    const dirs = [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]];
-    const dir = win ? dirs.find(([, dx, dy]) => (win.axis === 'v' ? dy === 0 && Math.sign(win.c - c[0]) === dx : dx === 0 && Math.sign(win.c - c[1]) === dy)) : dirs.sort((a, b) => (cl[b[0]] ?? 99999) - (cl[a[0]] ?? 99999))[0];
-    const back = Math.min(0.6, ((cl[{ left: 'right', right: 'left', up: 'down', down: 'up' }[dir[0]]] ?? 600) * MM) * 0.5); // 뒤로 조금 물러서서 더 넓게
-    camP.fov = 70; camP.up.set(0, 1, 0); camP.position.set(c[0] * MM - dir[1] * back, 1.45, c[1] * MM - dir[2] * back); controls.target.set(camP.position.x + dir[1] * 0.01, 1.45, camP.position.z + dir[2] * 0.01);
-    controls.enableZoom = false; controls.enablePan = false; controls.rotateSpeed = -0.35; }
+  else { camP.up.set(0, 1, 0); controls.enableZoom = false; controls.enablePan = false; controls.rotateSpeed = -0.35; walkFov(); walkView(ui.vp); }
   scene.environmentIntensity = ptOn ? 0.9 : mode === 'walk' ? 0.75 : 0.45; hemi.intensity = mode === 'walk' ? 0.8 : 0.55;
   camP.updateProjectionMatrix(); controls.update(); rebuild();
 }
-function center(r) { // 다각형 무게중심
-  let a = 0, x = 0, y = 0; C.edges(r.pts).forEach(([p, q]) => { const k = p[0] * q[1] - q[0] * p[1]; a += k; x += (p[0] + q[0]) * k; y += (p[1] + q[1]) * k; }); return [x / (3 * a), y / (3 * a)];
+const center = (r) => C.centroid(r.pts);
+// 방 안에서: 세로 화면에서도 좌우가 넉넉히 보이도록 가로 화각(ui.hfov)을 기준으로 세로 화각을 정한다
+function walkFov() { const a = camP.aspect || 1, hmax = (2 * Math.atan(Math.tan((100 * Math.PI) / 360) * a) * 180) / Math.PI; ui.hfov = Math.min(ui.hfov, Math.max(60, hmax));
+  const v = (2 * Math.atan(Math.tan((ui.hfov * Math.PI) / 360) / a) * 180) / Math.PI; camP.fov = clamp(v, 40, 100); camP.updateProjectionMatrix(); }
+// 문 앞이나 귀퉁이에 서서 방 안 가구 쪽을 본다(사진 찍듯이). i번째 자리, 「다른 각도」로 다음 자리.
+function walkView(i) {
+  const r = ROOMS.find((x) => x.id === ui.walk) || ROOMS[0], vps = C.viewpoints(r, OPEN, S0().items || []);
+  ui.vp = ((i % vps.length) + vps.length) % vps.length; const v = vps[ui.vp]; anim = null;
+  camP.position.set(v.x * MM, EYE, v.y * MM); lookAt(v.tx * MM, 1.0, v.ty * MM); placeLamp();
 }
+function lookAt(x, y, z) { const d = new T.Vector3(x, y, z).sub(camP.position); if (d.lengthSq() < 1e-6) return; d.normalize().multiplyScalar(0.01); controls.target.copy(camP.position).add(d); controls.update(); }
+// 천장등: 방 안에서 볼 때 지금 서 있는 방 가운데 천장에 켠다(밤 시간에도 방이 보이게)
+function placeLamp() { if (!lamp) return; const on = ui.mode === 'walk'; lamp.intensity = on ? 2.2 : 0; if (!on || !camP) return;
+  const r = C.roomAt(ROOMS, camP.position.x / MM, camP.position.z / MM) || ROOMS.find((x) => x.id === ui.walk) || ROOMS[0], c = center(r); lamp.position.set(c[0] * MM, (+S0().ceil || C.CEIL) * MM - 0.25, c[1] * MM); }
+// 바닥을 누르면 그 자리로 부드럽게 걸어간다(보는 방향은 그대로)
+let anim = null;
+function walkTo(x, z, look) { const p0 = camP.position.clone(), d = new T.Vector3(x - p0.x, 0, z - p0.z), L = d.length(); if (L < 0.05) return;
+  const stop = L > 0.8 ? 0.35 : 0; anim = { p0, p1: new T.Vector3(p0.x + d.x * (1 - stop / L), EYE, p0.z + d.z * (1 - stop / L)), t0: performance.now(), look }; invalidate(); }
+function stepWalk() { const k = Math.min(1, (performance.now() - anim.t0) / 450), e = k * (2 - k), d = anim.p0.clone().lerp(anim.p1, e).sub(camP.position);
+  camP.position.add(d); controls.target.add(d); controls.update(); if (k < 1) return invalidate(); const look = anim.look; anim = null; if (look) lookAt(look[0] * MM, 1.0, look[1] * MM);
+  const r = C.roomAt(ROOMS, camP.position.x / MM, camP.position.z / MM); if (r && r.id !== ui.walk) { ui.walk = r.id; const sel = $('[data-sc="walk"]'); if (sel) sel.value = r.id; } placeLamp(); }
 
 // ── 그리기 ──
 function invalidate() { if (!frameReq && R) frameReq = requestAnimationFrame(draw); }
 function draw() {
-  frameReq = 0; if (!R || !host || host.hidden) return;
+  frameReq = 0; if (!R || !host || host.hidden) return; if (anim) stepWalk();
   if (pt && ptOn) { pt.renderSample(); const n = Math.floor(pt.samples), el = $('.sim-pt b'); if (el) el.textContent = pt.isCompiling ? '준비 중' : `${Math.min(n, ui.ptTarget)} / ${ui.ptTarget}`; if (n < ui.ptTarget) invalidate(); else ptDone(); return; }
   R.render(scene, cam); labels();
 }
 function labels() {
   const box = $('.sim-labels'); if (!box) return;
-  if (ui.mode !== 'top') { box.innerHTML = ''; return; }
-  const w = R.domElement.clientWidth, h = R.domElement.clientHeight, v = new T.Vector3();
-  box.innerHTML = ROOMS.map((r) => { const c = center(r); v.set(c[0] * MM, 0, c[1] * MM).project(cam); return `<span style="left:${((v.x + 1) / 2) * w}px;top:${((1 - v.y) / 2) * h}px">${esc(r.name.replace(/\(.*\)/, ''))}</span>`; }).join('');
+  if (ui.mode === 'walk') mini();
+  if (ui.mode !== 'top') { if (box.innerHTML) box.innerHTML = ''; return; }
+  const w = R.domElement.clientWidth, h = R.domElement.clientHeight, v = new T.Vector3(), scr = (x, y) => { v.set(x * MM, 0, y * MM).project(cam); return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]; };
+  const pos = ([x, y]) => `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px`;
+  let html = ROOMS.map((r) => `<span class="rl" style="${pos(scr(...center(r)))}">${esc(r.name.replace(/\(.*\)/, ''))}</span>`).join('');
+  const items = (S0().items || []).map((it) => (drag && drag.id === it.id ? Object.assign({}, it, { x: drag.x, y: drag.y }) : it));
+  items.forEach((it) => { const f = C.footprint(it).map(([x, y]) => scr(x, y)), xs = f.map((p) => p[0]), ys = f.map((p) => p[1]), sw = Math.max(...xs) - Math.min(...xs), sh = Math.max(...ys) - Math.min(...ys), sel = ui.sel === it.id;
+    if (sel || (Math.min(sw, sh) >= 26 && Math.max(sw, sh) >= 46)) html += `<span class="fl ${sel ? 'sel' : ''}" style="${pos(scr(it.x, it.y))}">${esc(it.name || kindOf(it).label)}${sel ? `<small>${it.w}×${it.d}</small>` : ''}</span>`; });
+  const it = items.find((x) => x.id === ui.sel); let svg = '';
+  if (it) { const b = C.bbox(C.footprint(it)), c = C.clearance(it, piecesFull), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    [['left', [b.x0, cy], [-1, 0]], ['right', [b.x1, cy], [1, 0]], ['up', [cx, b.y0], [0, -1]], ['down', [cx, b.y1], [0, 1]]].forEach(([k, p, d]) => { const L = c[k]; if (L === null || L > 4000) return;
+      const a = scr(...p), e = scr(p[0] + d[0] * L, p[1] + d[1] * L); svg += `<line x1="${a[0]}" y1="${a[1]}" x2="${e[0]}" y2="${e[1]}"/><circle cx="${e[0]}" cy="${e[1]}" r="2.5"/>`;
+      html += `<span class="dl" style="${pos([(a[0] + e[0]) / 2, (a[1] + e[1]) / 2])}">${L.toLocaleString()}</span>`; }); }
+  box.innerHTML = (svg ? `<svg width="${w}" height="${h}">${svg}</svg>` : '') + html;
 }
-
+// 방 안에서: 작은 평면도에 내 자리와 보는 방향을 보여 준다. 누르면 그 자리로 걸어간다.
+let miniT = null;
+function mini() {
+  const cv = $('.sim-mini'); if (!cv || !cv.clientWidth) return; const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const bx = C.bbox(ROOMS.flatMap((r) => r.pts)), pad = 6 * dpr, k = Math.min((W - pad * 2) / (bx.x1 - bx.x0), (H - pad * 2) / (bx.y1 - bx.y0)), ox = (W - (bx.x1 - bx.x0) * k) / 2, oy = (H - (bx.y1 - bx.y0) * k) / 2;
+  const P = (x, y) => [(x - bx.x0) * k + ox, (y - bx.y0) * k + oy]; miniT = { k, ox, oy, bx, dpr };
+  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
+  const poly = (pts) => { g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...P(...p))); g.closePath(); };
+  ROOMS.forEach((r) => { poly(r.pts); g.fillStyle = r.id === ui.walk ? '#fff6e3' : r.wet ? '#e4e8eb' : '#f4f1ea'; g.fill(); });
+  piecesFull.forEach((p) => { if (p.b > 0) return; const r = C.pieceRect(p), a = P(r.x0, r.y0), e = P(r.x1, r.y1); g.fillStyle = p.sill ? '#8fb8de' : '#4a4f57'; g.fillRect(a[0], a[1], e[0] - a[0], e[1] - a[1]); });
+  (S0().items || []).forEach((it) => { poly(C.footprint(it)); g.fillStyle = it.id === ui.sel ? '#2f74d0' : kindOf(it).flat ? 'rgba(160,150,135,.35)' : '#b9ad99'; g.fill(); });
+  const cp = P(camP.position.x / MM, camP.position.z / MM), yaw = Math.atan2(controls.target.z - camP.position.z, controls.target.x - camP.position.x), half = (ui.hfov * Math.PI) / 360, rad = 1900 * k;
+  g.beginPath(); g.moveTo(...cp); g.arc(cp[0], cp[1], rad, yaw - half, yaw + half); g.closePath(); g.fillStyle = 'rgba(47,116,208,.28)'; g.fill();
+  g.beginPath(); g.arc(cp[0], cp[1], 4 * dpr, 0, Math.PI * 2); g.fillStyle = '#2f74d0'; g.fill(); g.lineWidth = 1.5 * dpr; g.strokeStyle = '#fff'; g.stroke();
+}
 // ── 고품질 렌더(경로 추적) ──
 async function startPT() {
   if (!pt) { pt = new T.WebGLPathTracer(R); pt.tiles.set(2, 2); pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0; pt.bounces = 5; pt.filterGlossyFactor = 1; }
@@ -179,55 +220,77 @@ function ptScene() { const el = $('.sim-pt b'); if (el) el.textContent = '준비
 function ptDone() { const b = $('.sim-pt'); if (b) b.classList.add('done'); }
 function stopPT() { ptOn = false; scene.environment = pmremEnv; scene.background = new T.Color('#dfe6ec'); scene.environmentIntensity = ui.mode === 'walk' ? 0.75 : 0.45; hemi.visible = true; sun.intensity = 2.4; R.toneMappingExposure = 1; glass(true); panelPT(); invalidate(); }
 function glass(on) { if (shellG) shellG.children.forEach((m) => { if (m.userData.glass) m.visible = on; }); }
-function panelPT() { const el = $('.sim-pt'); if (!el) return; el.hidden = !ptOn; el.classList.remove('done'); }
+function panelPT() { selbar(); const el = $('.sim-pt'); if (!el) return; el.hidden = !ptOn; el.classList.remove('done'); }
 function savePT() { R.domElement.toBlob((b) => { if (!b) return ctx.toast('저장할 수 없습니다'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `3d-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.png`; document.body.appendChild(a); a.click(); a.remove(); }, 'image/png'); }
 
 // ── 가구 끌기 ──
 const ray = new T.Raycaster(), ndc = new T.Vector2(), floorPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
-let drag = null, down = null;
 function pointer(e) { const r = R.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam); }
+let drag = null, down = null, pinch = null, multi = false;
+const touches = new Map(), tdist = () => { const [p, q] = [...touches.values()]; return Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; };
+function hideHint() { if (ui.hinted[ui.mode]) return; ui.hinted[ui.mode] = true; const h = $('.sim-hint'); if (h) h.remove(); }
+function endDrag() { const d = drag; drag = null; controls.enabled = true; const info = $('.sim-drag'); if (info) info.hidden = true; return d; }
 function onDown(e) {
-  if (ptOn || e.button > 0) return; down = { x: e.clientX, y: e.clientY };
-  if (ui.mode === 'walk' || ctx.readonly) return;
+  if (e.pointerType === 'mouse') touches.clear(); touches.set(e.pointerId, [e.clientX, e.clientY]); hideHint();
+  if (touches.size > 1) { multi = true; down = null; if (drag) { endDrag(); buildFurn(); invalidate(); } if (ui.mode === 'walk' && touches.size === 2) pinch = { d: tdist(), f: ui.hfov }; return; }
+  multi = false; if (ptOn || e.button > 0) return; down = { x: e.clientX, y: e.clientY };
+  if (ctx.readonly || anim) return;
   pointer(e); const h = ray.intersectObjects(hit, false)[0]; if (!h) return;
   const id = h.object.userData.id, it = S0().items.find((x) => x.id === id); if (!it) return;
   e.stopImmediatePropagation(); e.preventDefault(); R.domElement.setPointerCapture(e.pointerId); controls.enabled = false;
-  floorPlane.constant = -((+it.z || 0) * MM); const p = new T.Vector3(); ray.ray.intersectPlane(floorPlane, p);
+  floorPlane.constant = -((+it.z || 0) * MM); const p = new T.Vector3(); if (!ray.ray.intersectPlane(floorPlane, p)) p.set(it.x * MM, 0, it.y * MM);
   drag = { id, dx: it.x - p.x / MM, dy: it.y - p.z / MM, moved: false, x: it.x, y: it.y };
   if (ui.sel !== id) { ui.sel = id; ui.tab = 'furn'; panel(); buildFurn(); invalidate(); }
 }
 function onMove(e) {
-  if (!drag) return; pointer(e); const p = new T.Vector3(); if (!ray.ray.intersectPlane(floorPlane, p)) return;
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && touches.size === 2) { ui.hfov = clamp((pinch.f * pinch.d) / tdist(), 45, 100); walkFov(); invalidate(); return; }
+  if (!drag) return; pointer(e); const p = new T.Vector3(); if (!ray.ray.intersectPlane(floorPlane, p) || (cam === camP && ray.ray.origin.distanceTo(p) > 14)) return; // 방 안에서 수평선 가까이를 누르면 너무 멀리 튀지 않게
   const x = Math.round((p.x / MM + drag.dx) / 10) * 10, y = Math.round((p.z / MM + drag.dy) / 10) * 10; if (Math.abs(x - drag.x) + Math.abs(y - drag.y) < 1) return;
+  if (!drag.moved && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return; // 손가락 떨림은 옮기기로 보지 않는다
   drag.x = x; drag.y = y; drag.moved = true; const g = furnG.children.find((c) => c.userData.id === drag.id); if (g) { g.position.x = x * MM; g.position.z = y * MM; }
-  const info = $('.sim-drag'); if (info) { const it = Object.assign({}, S0().items.find((t) => t.id === drag.id), { x, y }), c = C.clearance(it, piecesFull); info.hidden = false; info.textContent = clrTxt(c); }
+  const info = $('.sim-drag'); if (info && ui.mode !== 'top') { const it = Object.assign({}, S0().items.find((t) => t.id === drag.id), { x, y }), c = C.clearance(it, piecesFull); info.hidden = false; info.textContent = clrTxt(c); }
   invalidate();
 }
 function onUp(e) {
+  touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
+  if (multi) { if (!touches.size) multi = false; return; }
   const tap = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6; down = null;
-  if (drag) { const d = drag; drag = null; controls.enabled = true; const info = $('.sim-drag'); if (info) info.hidden = true;
-    if (d.moved) commit((s) => { const it = s.items.find((t) => t.id === d.id); if (it) { it.x = d.x; it.y = d.y; } }); return; }
+  if (drag) { const d = endDrag(); if (d.moved) commit((s) => { const it = s.items.find((t) => t.id === d.id); if (it) { it.x = d.x; it.y = d.y; } }); return; }
   if (!tap || ptOn) return; pointer(e);
-  if (ui.mode === 'walk') { const f = ray.intersectObjects(shellG.children.filter((m) => m.userData.floor), false)[0]; if (f) { const dx = f.point.x - camP.position.x, dz = f.point.z - camP.position.z; camP.position.set(f.point.x, 1.5, f.point.z); controls.target.x += dx; controls.target.z += dz; controls.update(); } return; }
+  if (ui.mode === 'walk') { // 바닥을 누르면 걸어간다(벽·가구 너머의 바닥은 안 된다). 가구를 고른 상태면 먼저 고르기만 푼다.
+    const h = ray.intersectObjects(shellG.children.filter((m) => !m.userData.glass).concat(hit), false)[0];
+    if (ui.sel) { ui.sel = null; panel(); buildFurn(); invalidate(); return; }
+    if (h && h.object.userData.floor) walkTo(h.point.x, h.point.z); return; }
   if (ui.sel && !ray.intersectObjects(hit, false)[0]) { ui.sel = null; panel(); buildFurn(); invalidate(); }
 }
 const clrTxt = (c) => ['왼쪽', 'left', '오른쪽', 'right', '위', 'up', '아래', 'down'].reduce((a, _, i, arr) => (i % 2 ? a : a.concat(c[arr[i + 1]] === null ? [] : [`${arr[i]} 벽 ${mm(c[arr[i + 1]])}`])), []).join(' · ') || '주변에 벽 없음';
 
 // ── 패널 ──
 function shell() {
-  host.innerHTML = `<div class="sim-wrap ${ui.full ? 'full' : ''}"><div class="sim-view"><div class="sim-labels"></div>
+  const walk = ui.mode === 'walk';
+  host.innerHTML = `<div class="sim-wrap ${ui.full ? 'full' : ''}"><div class="sim-view ${walk ? 'walk' : ''}"><div class="sim-labels"></div>
     <div class="sim-tools"><div class="seg small">${[['top', '위에서'], ['orbit', '둘러보기'], ['walk', '방 안에서']].map(([k, l]) => `<button data-s="mode" data-k="${k}" class="${ui.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <button class="btn small ${ui.cut ? 'on' : ''}" data-s="cut" title="벽을 허리 높이로 잘라 보기">벽 낮추기</button><button class="btn small" data-s="full" aria-label="크게 보기">${ui.full ? '작게' : '크게'}</button></div>
-    <div class="sim-drag" hidden></div>
+      ${walk ? '' : `<button class="btn small ${ui.cut ? 'on' : ''}" data-s="cut" title="벽을 허리 높이로 잘라 보기">벽 낮추기</button>`}<button class="btn small" data-s="full" aria-label="크게 보기">${ui.full ? '작게' : '크게'}</button></div>
+    ${walk ? '<canvas class="sim-mini" data-s="mini" aria-label="작은 평면도: 누르면 그 자리로 갑니다"></canvas>' : ''}
+    <div class="sim-drag" hidden></div>${ui.hinted[ui.mode] ? '' : `<div class="sim-hint">${HINT[ui.mode]}</div>`}<div class="sim-selbar" hidden></div>
     <div class="sim-pt" hidden><span>사진처럼 계산하는 중 <b></b></span><button class="btn small" data-s="ptSave">사진 저장</button><button class="btn small" data-s="ptStop">닫기</button></div></div>
-    <div class="sim-bar">${ui.mode === 'walk' ? `<select data-sc="walk" aria-label="방">${ROOMS.map((r) => `<option value="${r.id}" ${ui.walk === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}
+    <div class="sim-bar">${walk ? `<select data-sc="walk" aria-label="방">${ROOMS.map((r) => `<option value="${r.id}" ${ui.walk === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select><button class="btn small" data-s="vp">다른 각도</button>` : ''}
       <label class="sim-time">햇빛 ${ui.time}시<input type="range" min="8" max="18" step="1" value="${ui.time}" data-si="time"></label><button class="btn small primary" data-s="pt">사진처럼 렌더</button></div>
     <div class="seg">${[['furn', '가구'], ['surf', '바닥·벽'], ['lib', '자재 보관함']].map(([k, l]) => `<button data-s="tab" data-k="${k}" class="${ui.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="sim-panel"></div></div><div class="sim-modal"></div>`;
 }
+// 고른 가구: 3D 화면 위에 바로 쓰는 도구를 띄운다(아래 패널까지 내려가지 않아도 되게)
+function selbar() {
+  const el = $('.sim-selbar'), view = $('.sim-view'); if (!el) return; const items = S0().items || [], it = items.find((x) => x.id === ui.sel), on = !!it && !ptOn;
+  el.hidden = !on; view.classList.toggle('has-sel', on); if (!on) return;
+  const bad = C.collisions(items, piecesFull)[it.id];
+  el.innerHTML = `<div class="sb-h"><b>${esc(it.name || kindOf(it).label)}</b><small>${it.w}×${it.d}×${it.h}</small>${bad ? `<i class="tag neg">${bad.includes('wall') ? '벽에 걸림' : '겹침'}</i>` : ''}<button class="sb-x" data-s="unsel" aria-label="선택 해제">✕</button></div>
+    <div class="sb-b">${ctx.readonly ? '' : '<button data-s="rot" data-d="90">↻ 90°</button><button data-s="snap">벽에 붙이기</button><button data-s="dup">복제</button><button data-s="delItem" class="neg">삭제</button>'}<button data-s="more">치수·색</button></div>`;
+}
 const libOpts = (sel, use) => { const ms = Object.values(S0().mats || {}).filter((m) => !use || m.use === 'any' || m.use === use || !m.use); return ms.map((m) => `<option value="${m.id}" ${sel === m.id ? 'selected' : ''}>${esc(m.name)}${m.brand ? ' · ' + esc(m.brand) : ''}</option>`).join(''); };
 function panel() {
-  const el = $('.sim-panel'); if (!el) return; const s = S0(), items = s.items || [], bad = C.collisions(items, piecesFull);
+  selbar(); const el = $('.sim-panel'); if (!el) return; const s = S0(), items = s.items || [], bad = C.collisions(items, piecesFull);
   if (ui.tab === 'furn') {
     const it = items.find((x) => x.id === ui.sel), k = it && (C.KINDS[it.kind] || C.KINDS.box);
     const sel = it ? `<div class="card sim-sel"><div class="row-main"><b>${esc(it.name || k.label)}</b><small>${esc(k.label)} · ${esc(roomName((C.roomAt(ROOMS, it.x, it.y) || {}).id))}</small></div>
@@ -243,12 +306,12 @@ function panel() {
     const kd = C.KINDS[ui.kind] || C.KINDS.bed;
     el.innerHTML = `${sel}<div class="card"><h3>가구 추가</h3><form data-sf="addItem" class="form2">
       <label>종류<select name="kind" data-sc="kind">${Object.entries(C.KINDS).map(([k, v]) => `<option value="${k}" ${ui.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
-      <label>놓을 곳<select name="room">${ROOMS.map((r) => `<option value="${r.id}" ${(ui.addRoom || 'r_living') === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+      <label>놓을 곳<select name="room">${ROOMS.map((r) => `<option value="${r.id}" ${(ui.mode === 'walk' ? ui.walk : ui.addRoom || 'r_living') === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
       <label>가로(mm)<input name="w" type="number" inputmode="numeric" value="${kd.w}" required></label><label>깊이(mm)<input name="d" type="number" inputmode="numeric" value="${kd.d}" required></label>
       <label>높이(mm)<input name="h" type="number" inputmode="numeric" value="${kd.h}" required></label><label>이름(선택)<input name="name" placeholder="예: 안방 침대"></label>
       <button class="btn primary full">추가</button></form><small class="muted">집에 있는 가구를 줄자로 재서 넣으세요. 가로는 정면에서 본 폭, 깊이는 벽에서 앞쪽까지입니다.</small></div>
       <h2>배치한 가구 ${items.length ? `<small>${items.length}개</small>` : ''}</h2><div class="card list">${items.length ? items.map((x) => `<button class="row ${ui.sel === x.id ? 'on' : ''}" data-s="pick" data-id="${x.id}"><span class="row-main"><b>${esc(x.name || (C.KINDS[x.kind] || C.KINDS.box).label)}</b><small>${x.w}×${x.d}×${x.h} · ${esc(roomName((C.roomAt(ROOMS, x.x, x.y) || {}).id))}</small></span>${bad[x.id] ? '<i class="tag neg">겹침</i>' : ''}</button>`).join('') : '<p class="empty">아직 없습니다.</p>'}</div>
-      <p class="hint">「위에서」 보기에서 가구를 손가락으로 끌어 옮깁니다. 빨간 테두리는 벽이나 다른 가구와 겹친다는 뜻입니다. 치수는 줄자로 잰 값을 mm로 넣으세요.</p>`;
+      <p class="hint">가구를 눌러 고르고 손가락으로 끌어 옮깁니다(어느 보기에서나). 새 가구는 고른 방의 빈 자리에 놓입니다. 빨간 테두리는 벽이나 다른 가구와 겹친다는 뜻이고, 위에서 보기의 파란 선은 벽까지 거리(mm)입니다.</p>`;
   } else if (ui.tab === 'surf') {
     el.innerHTML = `<div class="card form2"><label>천장 높이(mm)<input type="number" inputmode="numeric" data-sc="ceil" value="${+s.ceil || C.CEIL}"></label>
       <label>발코니 방향<select data-sc="face">${Object.entries(FACES).map(([k, [l]]) => `<option value="${k}" ${(s.face || 'S') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -279,12 +342,20 @@ const ACT = {
   cut: () => { ui.cut = !ui.cut; shell(); attachCanvas(); panel(); rebuild(); },
   full: () => { ui.full = !ui.full; shell(); attachCanvas(); panel(); },
   tab: (d) => { ui.tab = d.k; host.querySelectorAll('[data-s="tab"]').forEach((b) => b.classList.toggle('on', b.dataset.k === d.k)); panel(); },
-  pick: (d) => { ui.sel = ui.sel === d.id ? null : d.id; panel(); buildFurn(); invalidate(); },
+  pick: (d) => { ui.sel = ui.sel === d.id ? null : d.id; if (ui.sel && ui.mode === 'walk') faceItem(ui.sel); panel(); buildFurn(); invalidate(); },
+  unsel: () => { ui.sel = null; panel(); buildFurn(); invalidate(); },
+  more: () => { ui.tab = 'furn'; host.querySelectorAll('[data-s="tab"]').forEach((b) => b.classList.toggle('on', b.dataset.k === 'furn')); panel(); const c = $('.sim-sel'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  vp: () => { walkView(ui.vp + 1); invalidate(); },
+  mini: (d, el, e) => { if (!miniT || !e || ptOn) return; const bb = el.getBoundingClientRect(), x = ((e.clientX - bb.left) * miniT.dpr - miniT.ox) / miniT.k + miniT.bx.x0, y = ((e.clientY - bb.top) * miniT.dpr - miniT.oy) / miniT.k + miniT.bx.y0;
+    const r = C.roomAt(ROOMS, x, y); if (!r) return; hideHint(); anim = null;
+    // 다른 방으로 가면 그 방 가구 쪽을 본다
+    const cur = C.roomAt(ROOMS, camP.position.x / MM, camP.position.z / MM), v = r !== cur && C.viewpoints(r, OPEN, S0().items || [])[0], look = v && Math.hypot(v.tx - x, v.ty - y) > 600 ? [v.tx, v.ty] : null;
+    walkTo(x * MM, y * MM, look); },
   rot: (d) => commit((s) => { const it = s.items.find((x) => x.id === ui.sel); if (it) it.rot = (((+it.rot || 0) + +d.d) % 360 + 360) % 360; }),
   dup: () => { const it = S0().items.find((x) => x.id === ui.sel); if (!it) return; const id = ctx.uid(); ui.sel = id; commit((s) => s.items.push(Object.assign({}, it, { id, x: it.x + 200, y: it.y + 200, name: it.name ? it.name + ' 2' : '', by: ctx.ME() }))); },
   delItem: () => { const id = ui.sel; ui.sel = null; commit((s) => { s.items = s.items.filter((x) => x.id !== id); }); },
-  snap: () => { const it = S0().items.find((x) => x.id === ui.sel); if (!it) return; const c = C.clearance(it, piecesFull), opts = [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]].filter(([k]) => c[k] !== null).sort((a, b) => c[a[0]] - c[b[0]]);
-    if (!opts.length) return ctx.toast('가까운 벽이 없습니다'); const [k, sx, sy] = opts[0]; commit((s) => { const t = s.items.find((x) => x.id === it.id); t.x += sx * c[k]; t.y += sy * c[k]; }); },
+  snap: () => { const it = S0().items.find((x) => x.id === ui.sel); if (!it) return; const p = C.wallSnap(it, piecesFull); if (!p) return ctx.toast('가까운 벽이 없습니다');
+    commit((s) => { const t = s.items.find((x) => x.id === it.id); if (t) Object.assign(t, { x: p.x, y: p.y, rot: p.rot }); }); },
   pt: () => { if (ptOn) return; startPT().catch((e) => { ctx.toast('이 기기에서는 고품질 렌더를 할 수 없습니다'); console.error(e); stopPT(); }); },
   ptStop: () => stopPT(), ptSave: () => savePT(),
   frot: (d) => commit((s) => { const u = (s.surf[d.id] = s.surf[d.id] || {}); u.frot = u.frot ? 0 : 1; }),
@@ -295,7 +366,7 @@ const ACT = {
     if (m) [m.maps.base, m.maps.normal, m.maps.rough, m.srcPhoto].filter(Boolean).forEach(delPhoto); },
 };
 const CHG = {
-  walk: (d, el) => { ui.walk = el.value; setMode('walk'); },
+  walk: (d, el) => { ui.walk = el.value; ui.vp = 0; walkView(0); invalidate(); },
   kind: (d, el) => { ui.kind = el.value; const f = el.form, k = C.KINDS[el.value]; f.w.value = k.w; f.d.value = k.d; f.h.value = k.h; },
   f: (d, el) => commit((s) => { const it = s.items.find((x) => x.id === ui.sel); if (!it) return; const num = ['w', 'd', 'h', 'z', 'x', 'y'].includes(d.k);
     if (num) { const v = +el.value; if (!isFinite(v) || (['w', 'd', 'h'].includes(d.k) && v < 10)) return; it[d.k] = Math.round(v); } else if (el.value) it[d.k] = el.value.slice(0, 30); else delete it[d.k]; }),
@@ -307,9 +378,18 @@ const CHG = {
 function setAll(part, v) { if (!v) return; commit((s) => ROOMS.filter((r) => !r.wet).forEach((r) => { const u = (s.surf[r.id] = s.surf[r.id] || {}); if (v === '-') delete u[part]; else u[part] = v; })); }
 const FORM = {
   addItem: (f) => { const k = C.KINDS[f.kind] || C.KINDS.box, r = ROOMS.find((x) => x.id === f.room) || ROOMS[0], c = center(r), id = ctx.uid(); ui.addRoom = r.id; ui.sel = id;
-    commit((s) => s.items.push({ id, kind: f.kind, name: (f.name || '').trim().slice(0, 30), x: Math.round(c[0] / 10) * 10, y: Math.round(c[1] / 10) * 10, z: k.z || 0, w: Math.max(10, +f.w || k.w), d: Math.max(10, +f.d || k.d), h: Math.max(5, +f.h || k.h), rot: 0, by: ctx.ME() }));
+    const items = S0().items || [], it = { id, kind: f.kind, name: (f.name || '').trim().slice(0, 30), x: Math.round(c[0] / 10) * 10, y: Math.round(c[1] / 10) * 10, z: k.z || 0, w: Math.max(10, +f.w || k.w), d: Math.max(10, +f.d || k.d), h: Math.max(5, +f.h || k.h), rot: 0, by: ctx.ME() };
+    // 빈 자리를 찾고, 벽에 두는 가구는 등을 벽에 붙인다. 붙였더니 다른 것과 겹치면 빈 자리에 그대로 둔다.
+    const spot = C.freeSpot(r, it, items, piecesFull); if (spot) Object.assign(it, spot); else ctx.toast('빈 자리가 없어 방 가운데에 놓았습니다. 끌어서 옮기세요');
+    if (spot && !['rug', 'table', 'chair', 'box'].includes(f.kind)) { const p = C.wallSnap(it, piecesFull), t = p && Object.assign({}, it, { x: p.x, y: p.y, rot: p.rot });
+      if (t && C.roomAt(ROOMS, t.x, t.y) === r && !C.collisions(items.concat([t]), piecesFull)[id]) Object.assign(it, { x: t.x, y: t.y, rot: t.rot }); }
+    commit((s) => s.items.push(it)); if (ui.mode === 'walk') faceItem(id);
   },
 };
+// 방 안에서 가구를 고르면 그쪽을 본다. 다른 방에 있으면 그 방으로 간다.
+function faceItem(id) { const it = (S0().items || []).find((x) => x.id === id); if (!it) return; const r = C.roomAt(ROOMS, it.x, it.y);
+  if (r && r !== C.roomAt(ROOMS, camP.position.x / MM, camP.position.z / MM)) { ui.walk = r.id; walkView(0); const sel = $('[data-sc="walk"]'); if (sel) sel.value = r.id; }
+  lookAt(it.x * MM, Math.min(1.1, ((+it.z || 0) + it.h / 2) * MM), it.y * MM); invalidate(); }
 function delPhoto(id) { ctx.PH.del(id).catch(() => {}); if (ctx.NET.on) fetch('api/photo/' + id, { method: 'DELETE', headers: ctx.NET.h() }).catch(() => {}); }
 
 // ── 샘플창고 둘러보기 ──
@@ -497,7 +577,7 @@ function calTap(e) {
 
 // ── 연결 ──
 function onClick(e) {
-  const a = e.target.closest('[data-s]'); if (a && host.contains(a) && ACT[a.dataset.s]) { e.preventDefault(); return ACT[a.dataset.s](a.dataset, a); }
+  const a = e.target.closest('[data-s]'); if (a && host.contains(a) && ACT[a.dataset.s]) { e.preventDefault(); return ACT[a.dataset.s](a.dataset, a, e); }
   const b = e.target.closest('[data-s2]'); if (b && ACT2[b.dataset.s2]) return ACT2[b.dataset.s2](b.dataset, b);
   const c = e.target.closest('[data-s3]'); if (c && ACT3[c.dataset.s3]) return ACT3[c.dataset.s3](c.dataset, c);
   if (e.target.closest('.cal-cv')) calTap(e);
@@ -525,7 +605,7 @@ function onInput(e) {
 }
 function onSubmit(e) { const f = e.target.closest('[data-sf]'); if (!f || !host.contains(f)) return; e.preventDefault(); FORM[f.dataset.sf](Object.fromEntries(new FormData(f))); }
 function attachCanvas() { const v = $('.sim-view'); if (v && R.domElement.parentElement !== v) v.prepend(R.domElement); resize(); }
-function resize() { const v = $('.sim-view'); if (!v || !R) return; const w = v.clientWidth, h = v.clientHeight; R.setSize(w, h, false); R.domElement.style.width = w + 'px'; R.domElement.style.height = h + 'px'; camP.aspect = w / Math.max(1, h); camP.updateProjectionMatrix(); fitOrtho(); invalidate(); }
+function resize() { const v = $('.sim-view'); if (!v || !R) return; const w = v.clientWidth, h = v.clientHeight; R.setSize(w, h, false); R.domElement.style.width = w + 'px'; R.domElement.style.height = h + 'px'; camP.aspect = w / Math.max(1, h); camP.updateProjectionMatrix(); if (ui.mode === 'walk') walkFov(); fitOrtho(); invalidate(); }
 
 function init() {
   R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -534,9 +614,11 @@ function init() {
   scene = new T.Scene(); scene.background = new T.Color('#dfe6ec'); const pm = new T.PMREMGenerator(R); pmremEnv = pm.fromScene(new T.RoomEnvironment(), 0.04).texture; scene.environment = pmremEnv; scene.environmentIntensity = 0.45;
   hemi = new T.HemisphereLight(0xffffff, 0xd9d1c6, 0.55); scene.add(hemi);
   sun = new T.DirectionalLight(0xfff4e5, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 50 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
+  lamp = new T.PointLight(0xfff0dc, 0, 0, 2); scene.add(lamp); // 천장등(방 안에서만 켬)
   ground = new T.Mesh(new T.PlaneGeometry(60, 60), M.ground()); ground.rotation.x = -Math.PI / 2; ground.position.set(5.35, -0.02, 4.2); ground.receiveShadow = true; scene.add(ground);
   camP = new T.PerspectiveCamera(45, 1, 0.05, 200); camO = new T.OrthographicCamera(-6, 6, 5, -5, 0.1, 100);
   R.domElement.addEventListener('pointerdown', onDown, { capture: true }); R.domElement.addEventListener('pointermove', onMove); R.domElement.addEventListener('pointerup', onUp); R.domElement.addEventListener('pointercancel', onUp);
+  R.domElement.addEventListener('wheel', (e) => { if (ui.mode !== 'walk') return; e.preventDefault(); ui.hfov = clamp(ui.hfov + e.deltaY * 0.04, 45, 100); walkFov(); invalidate(); }, { passive: false });
   R.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ctx.toast('3D 화면을 다시 그리는 중입니다'); });
   host.addEventListener('click', onClick); host.addEventListener('change', onChange); host.addEventListener('input', onInput); host.addEventListener('submit', onSubmit); host.addEventListener('pointerdown', cropPointer);
   ro = new ResizeObserver(() => resize()); ro.observe(host);

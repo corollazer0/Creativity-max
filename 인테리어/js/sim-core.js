@@ -129,6 +129,70 @@
     return out;
   }
 
+  // ── 2-1. 배치 도우미 ──
+  function centroid(pts) { let a = 0, x = 0, y = 0; edges(pts).forEach(([p, q]) => { const k = p[0] * q[1] - q[0] * p[1]; a += k; x += (p[0] + q[0]) * k; y += (p[1] + q[1]) * k; }); return [x / (3 * a), y / (3 * a)]; }
+  const solid = (it) => !(KINDS[it.kind] || {}).flat;
+  const sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
+  // 방 안에서 볼 자리: 문 앞(들어서며 보는 모습)과 네 귀퉁이. 가구 위는 피하고, 방 안 가구 쪽을 바라본다.
+  function viewpoints(room, openings, items) {
+    const c = centroid(room.pts), mine = (items || []).filter((it) => solid(it) && inPoly(it.x, it.y, room.pts));
+    const tgt = mine.length ? [mine.reduce((s, it) => s + it.x, 0) / mine.length, mine.reduce((s, it) => s + it.y, 0) / mine.length] : c;
+    const free = (x, y) => inPoly(x, y, room.pts) && !mine.some((it) => satOverlap(sq(x, y, 180), footprint(it), 0));
+    // 바라보는 선이 방 밖(ㄱ자 방의 꺾인 벽)으로 나가지 않아야 한다
+    const sees = (x, y, t) => { for (let i = 1; i < 24; i++) { const k = i / 24; if (!inPoly(x + (t[0] - x) * k, y + (t[1] - y) * k, room.pts)) return false; } return true; };
+    const b = bbox(room.pts), near = Math.min(1400, 0.45 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0)), corners = inset(room.pts, HALF + 380);
+    const aim = (x, y) => [tgt, c].find((t) => Math.hypot(t[0] - x, t[1] - y) > near && sees(x, y, t))
+      || corners.filter((t) => sees(x, y, t)).sort((p, q) => Math.hypot(q[0] - x, q[1] - y) - Math.hypot(p[0] - x, p[1] - y)).find((t) => Math.hypot(t[0] - x, t[1] - y) > 500) || null;
+    const nr = inNormal(room.pts), out = [];
+    edges(room.pts).forEach((e) => { const l = lineOf(e), n = nr(e);
+      opsOn(openings, l.axis, l.c).filter((o) => (o.kind === 'door' || o.kind === 'open') && o.a0 >= l.a0 - 1 && o.a1 <= l.a1 + 1).forEach((o) => {
+        const m = (o.a0 + o.a1) / 2, x = (l.axis === 'h' ? m : l.c) + n[0] * 450, y = (l.axis === 'h' ? l.c : m) + n[1] * 450;
+        const t = free(x, y) && aim(x, y); if (t) out.push({ x, y, t, at: 'door' }); }); });
+    corners.forEach(([x, y]) => { const t = free(x, y) && aim(x, y); if (t) out.push({ x, y, t, at: 'corner' }); });
+    // 점수: 화면(좌우 45°) 안에 가려지지 않고 보이는 가구 수 + 멀리서 넓게 보는지 + 문 앞인지
+    const score = (v) => { const a0 = Math.atan2(v.t[1] - v.y, v.t[0] - v.x);
+      const seen = mine.filter((it) => { const d = Math.atan2(it.y - v.y, it.x - v.x) - a0, w = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); return w < Math.PI / 4 && sees(v.x, v.y, [it.x, it.y]); }).length;
+      // 트인 정도: 화면 안 9방향으로 벽에 닿을 때까지 거리의 평균(가까운 벽이 화면을 막으면 낮다)
+      let open = 0; for (let i = -4; i <= 4; i++) { const a = a0 + (i * Math.PI) / 18; let L = 100; while (L < 9000 && inPoly(v.x + Math.cos(a) * L, v.y + Math.sin(a) * L, room.pts)) L += 100; open += L / 9; }
+      return seen + open / 1500 + (v.at === 'door' ? 0.5 : 0); };
+    out.forEach((v) => (v.s = score(v))); out.sort((p, q) => q.s - p.s);
+    if (!out.length) out.push({ x: c[0], y: c[1], t: [c[0] + 1000, c[1]], at: 'center' });
+    return out.map((v) => ({ x: Math.round(v.x), y: Math.round(v.y), tx: Math.round(v.t[0]), ty: Math.round(v.t[1]), at: v.at }));
+  }
+  // 새 가구를 놓을 빈 자리: 방 안에서 벽·다른 가구와 겹치지 않는 곳 중 방 가운데에 가장 가까운 곳. 없으면 null.
+  function freeSpot(room, it, items, pieces) {
+    const b = bbox(room.pts), c = centroid(room.pts), [z0, z1] = zOf(it), step = 50, cand = [];
+    for (let x = b.x0; x <= b.x1; x += step) for (let y = b.y0; y <= b.y1; y += step) cand.push([x, y]);
+    cand.sort((p, q) => Math.hypot(p[0] - c[0], p[1] - c[1]) - Math.hypot(q[0] - c[0], q[1] - c[1]));
+    const walls = pieces.filter((p) => vOverlap(z0, z1, p.b, p.t)).map((p) => rectPts(pieceRect(p)));
+    const others = (items || []).filter((o) => o.id !== it.id && solid(o) && vOverlap(z0, z1, ...zOf(o))).map(footprint);
+    for (const [x, y] of cand) { const f = footprint(Object.assign({}, it, { x, y }));
+      if (!f.every(([px, py]) => inPoly(px, py, room.pts))) continue;
+      if (!solid(it)) return { x, y };
+      if (walls.some((w) => satOverlap(f, w, 2)) || others.some((o) => satOverlap(f, o, 2))) continue;
+      return { x, y }; }
+    return null;
+  }
+  // 벽에 붙이기: 뒷면(-깊이 쪽)을 벽에 댄다. 지금 등지고 있는 벽이 1.5m 안에 있으면 그 벽, 아니면 가장 가까운 벽.
+  const BACK = { 0: 'up', 90: 'right', 180: 'down', 270: 'left' }, ROT = { up: 0, right: 90, down: 180, left: 270 }, DIR = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+  // 가구 가운데에서 사방으로 처음 만나는 벽 면까지, 가구 테두리 기준 거리(이미 벽에 파묻혀 있으면 음수)
+  function wallGap(it, pieces) {
+    const b = bbox(footprint(it)), [z0, z1] = zOf(it), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, out = { left: null, right: null, up: null, down: null };
+    const set = (k, d) => { if (out[k] === null || d < out[k]) out[k] = Math.round(d); };
+    pieces.forEach((p) => { if (!vOverlap(z0, z1, p.b, p.t)) return; const r = pieceRect(p);
+      if (r.y1 > b.y0 + 1 && r.y0 < b.y1 - 1) { if (r.x0 >= cx) set('right', r.x0 - b.x1); else if (r.x1 <= cx) set('left', b.x0 - r.x1); }
+      if (r.x1 > b.x0 + 1 && r.x0 < b.x1 - 1) { if (r.y0 >= cy) set('down', r.y0 - b.y1); else if (r.y1 <= cy) set('up', b.y0 - r.y1); } });
+    return out;
+  }
+  function wallSnap(it, pieces) {
+    let rot = (((Math.round((+it.rot || 0) / 90) * 90) % 360) + 360) % 360;
+    const g0 = wallGap(Object.assign({}, it, { rot }), pieces), back = BACK[rot];
+    let k = g0[back] !== null && g0[back] <= 1500 ? back : null;
+    if (!k) { const near = Object.keys(DIR).filter((d) => g0[d] !== null).sort((a, b) => g0[a] - g0[b])[0]; if (!near) return null; k = near; rot = ROT[k]; }
+    const g = wallGap(Object.assign({}, it, { rot }), pieces); if (g[k] === null) return null;
+    return { x: Math.round(it.x + DIR[k][0] * g[k]), y: Math.round(it.y + DIR[k][1] * g[k]), rot, wall: k };
+  }
+
   // ── 3. 자재 ──
   // 샘플창고 자재 종류: 1 벽지, 2 장판, 4 마루, 5 필름
   const TYPES = { 1: '벽지', 2: '장판', 4: '마루', 5: '필름' };
@@ -297,7 +361,7 @@
   }
 
   const api = { WALL_T, HALF, CEIL, wallLines, wallPieces, pieceRect, roomFaces, inset, inPoly, roomAt, bbox, edges, cutIv, mergeIv,
-    KINDS, parts, footprint, satOverlap, collisions, clearance,
+    KINDS, parts, footprint, satOverlap, collisions, clearance, centroid, viewpoints, freeSpot, wallGap, wallSnap,
     TYPES, presetFor, numIn, S2L, l2s, fromRGBA, toRGBA, meanLin, delight, makeTileable, tileAxis, layUnits, heightOf, normalMap, roughMap, glossToRough, calibTarget, gainFor, applyGain, autoCrop, buildMaps, PAPER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SIMCORE = api;
 })(this);
