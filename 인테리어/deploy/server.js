@@ -29,8 +29,35 @@ function gate(req) {
   fails.set(ip, { n, at: now, until: n >= 10 ? now + 600000 : 0 });
   return 401;
 }
-const send = (res, code, body, type) => { const b = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
-  res.writeHead(code, { 'Content-Type': type || 'application/json; charset=utf-8', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); res.end(b); };
+const send = (res, code, body, type, cache) => { const b = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  res.writeHead(code, { 'Content-Type': type || 'application/json; charset=utf-8', 'Content-Length': b.length, 'Cache-Control': cache || 'no-store' }); res.end(b); };
+
+// 샘플창고(sample.bjchango.com) 자재 목록·사진 중계: 브라우저는 이 서버만 부른다. 목록은 6시간 보관한다.
+const BJ = 'https://api.bjchango.com/product/sample-chango/material', UA = 'Mozilla/5.0 (compatible; interior-pm)';
+const IMG_HOST = /^(img|image|product-img|nbjc-storage)\.bjchango\.com$/, MAT_TYPES = ['1', '2', '4', '5'];
+const MAT_KEYS = ['id', 'type', 'brand', 'mainCategory', 'subCategory', 'model', 'name', 'sampleDisplayName', 'color', 'texture', 'hasPearl', 'maruWidth', 'unit', 'thumbnail', 'subImage1', 'subImage2', 'subImage3', 'mainVideoThumbnail', 'mfrImage1'];
+const matCache = new Map();
+async function bjList(type) {
+  const hit = matCache.get(type); if (hit && Date.now() - hit.at < 6 * 3600e3) return hit.list;
+  const list = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await fetch(`${BJ}?type=${type}&pageNo=${page}&pageSize=200`, { headers: { 'User-Agent': UA, Accept: 'application/json', Origin: 'https://sample.bjchango.com' }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error('upstream ' + r.status);
+    const d = ((await r.json()) || {}).data || {}, rows = d.sampleList || [];
+    rows.forEach((x) => { const o = {}; MAT_KEYS.forEach((k) => { if (x[k] != null) o[k] = x[k]; }); list.push(o); });
+    if (!rows.length || !d.pagination || d.pagination.isLastPage) break;
+  }
+  matCache.set(type, { at: Date.now(), list }); return list;
+}
+async function bjImage(u) {
+  let url; try { url = new URL(u); } catch (e) { return null; }
+  if (url.protocol !== 'https:' || !IMG_HOST.test(url.hostname)) return null; // 샘플창고 사진 주소만 중계한다
+  const r = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+  const type = r.headers.get('content-type') || '';
+  if (!r.ok || !/^image\//.test(type)) return { code: 502 };
+  const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 25 * 1024 * 1024) return { code: 413 };
+  return { code: 200, buf, type };
+}
 const read = (req, max) => new Promise((ok, no) => { const chunks = []; let n = 0;
   req.on('data', (c) => { n += c.length; if (n > max) { no(new Error('too large')); req.destroy(); } else chunks.push(c); });
   req.on('end', () => ok(Buffer.concat(chunks))); req.on('error', no); });
@@ -47,6 +74,15 @@ http.createServer(async (req, res) => {
       if (j.baseRev !== doc.rev) return send(res, 409, doc); // 그사이 다른 사람이 저장함 → 클라이언트가 합쳐서 다시 보낸다
       doc = { rev: doc.rev + 1, state: j.state }; persist();
       return send(res, 200, { rev: doc.rev });
+    }
+    if (p === '/mat/list' && req.method === 'GET') {
+      const t = url.searchParams.get('type'); if (!MAT_TYPES.includes(t)) return send(res, 400, { error: 'bad type' });
+      try { return send(res, 200, { list: await bjList(t) }, null, 'private, max-age=3600'); } catch (e) { return send(res, 502, { error: '샘플창고에 연결할 수 없습니다' }); }
+    }
+    if (p === '/mat/img' && req.method === 'GET') {
+      let r; try { r = await bjImage(url.searchParams.get('u') || ''); } catch (e) { return send(res, 502, { error: 'upstream' }); }
+      if (!r) return send(res, 400, { error: 'bad url' });
+      return r.code === 200 ? send(res, 200, r.buf, r.type, 'private, max-age=604800') : send(res, r.code, { error: 'upstream' });
     }
     const m = p.match(/^\/photo\/([a-z0-9]{6,40})$/);
     if (m && req.method === 'PUT') { fs.writeFileSync(path.join(PHOTOS, m[1]), await read(req, 4 * 1024 * 1024)); return send(res, 200, { ok: true }); }

@@ -1,0 +1,550 @@
+/* 3D 가상 배치 — 화면 (three.js)
+   app.js가 「3D 배치」 화면을 처음 열 때 불러온다. 상태는 state.sim 에 저장되어 다른 기기와 함께 쓴다.
+   state.sim = { ceil, face, items:[가구], surf:{방id:{floor, wall, frot}}, mats:{자재id: 자재} } */
+import * as T from '../vendor/three-bundle.js';
+
+const C = window.SIMCORE, D = window.DATA, MM = 0.001;
+const ROOMS = D.rooms, OPEN = D.openings;
+const FACES = { S: ['남향', 0], E: ['동향', 90], N: ['북향', 180], W: ['서향', -90] }; // 발코니(평면도 왼쪽)가 향하는 방향
+let ctx = null, host = null, R = null, scene, camP, camO, cam, controls, shellG, furnG, sun, hemi, pmremEnv, skyTex, ground, pt = null, ptOn = false;
+let pieces = [], piecesFull = [], frameReq = 0, ro = null, lastSig = {}, simCache = null, hit = [];
+const ui = { mode: 'top', cut: false, tab: 'furn', sel: null, walk: 'r_living', time: 13, full: false, ptTarget: 300, kind: 'bed' };
+const st = () => ctx.state;
+const sim = () => { const s = st(); s.sim = s.sim || {}; const m = s.sim; m.items = m.items || []; m.surf = m.surf || {}; m.mats = m.mats || {}; return m; };
+const S0 = () => (st().sim || { items: [], surf: {}, mats: {} });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (q) => host.querySelector(q);
+const mm = (v) => `${Math.round(v).toLocaleString()}mm`;
+const roomName = (id) => (ROOMS.find((r) => r.id === id) || {}).name || '';
+const commit = (fn) => { ctx.commit(() => fn(sim())); panel(); }; // 내가 바꾼 것은 패널을 바로 다시 그린다
+
+// ── 재질 ──
+const matCache = new Map(), texCache = new Map();
+function colorMat(hex, rough, extra) { const k = `${hex}|${rough}|${JSON.stringify(extra || {})}`; if (!matCache.has(k)) matCache.set(k, new T.MeshPhysicalMaterial(Object.assign({ color: new T.Color(hex), roughness: rough, metalness: 0 }, extra || {}))); return matCache.get(k); }
+const M = {
+  wall: () => colorMat('#f2f0eb', 0.88), wetWall: () => colorMat('#e9ecee', 0.25), floor: () => colorMat('#d6c3a5', 0.5), wetFloor: () => colorMat('#c6cacd', 0.35),
+  ceil: () => colorMat('#fafaf8', 0.95, { side: T.BackSide }), side: () => colorMat('#e6e3de', 0.9), top: () => colorMat('#4a4f57', 0.9), frame: () => colorMat('#e7e2d9', 0.6), wframe: () => colorMat('#dcdfe2', 0.45),
+  glass: () => colorMat('#ffffff', 0.02, { transmission: 1, thickness: 0.006, ior: 1.5 }), ground: () => colorMat('#a7a49e', 0.95),
+  white: () => colorMat('#f3f2ee', 0.9, { sheen: 0.4, sheenRoughness: 0.6, sheenColor: new T.Color('#ffffff') }), dark: () => colorMat('#2b2c2f', 0.5), metal: () => colorMat('#b9bdc3', 0.3, { metalness: 1 }),
+  black: () => colorMat('#151618', 0.35), screen: () => colorMat('#0a0b0d', 0.06), soft: (hex) => colorMat(hex, 0.95, { sheen: 0.6, sheenRoughness: 0.5, sheenColor: new T.Color('#ffffff') }),
+};
+function loadTex(id, srgb, rep) {
+  const k = `${id}|${rep[0]}|${rep[1]}`; if (texCache.has(k)) return texCache.get(k);
+  const p = ctx.PH.url(id).then((u) => { if (!u) throw new Error('no image'); return new T.TextureLoader().loadAsync(u); }).then((t) => {
+    t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = R ? R.capabilities.getMaxAnisotropy() : 4; t.needsUpdate = true; return t; });
+  texCache.set(k, p); return p;
+}
+// 자재 보관함의 자재 → 재질. UV는 미터 단위라 반복 크기는 1/실제 크기(m).
+function libMat(key) {
+  const m = S0().mats[key]; if (!m || !m.maps) return null;
+  const k = `lib|${key}|${m.maps.base}|${m.pearl || 0}`; if (matCache.has(k)) return matCache.get(k);
+  const mat = new T.MeshPhysicalMaterial({ color: new T.Color(m.swatch || '#cccccc'), roughness: m.rough0 ?? 0.5, metalness: 0,
+    sheen: m.pearl ? 0.25 + 0.6 * m.pearl : 0, sheenRoughness: 0.3, sheenColor: new T.Color('#ffffff'), specularIntensity: m.use === 'wall' ? 0.6 : 1 });
+  const rep = [1 / Math.max(0.01, m.tile[0] * MM), 1 / Math.max(0.01, m.tile[1] * MM)];
+  Promise.all([loadTex(m.maps.base, true, rep), loadTex(m.maps.normal, false, rep), loadTex(m.maps.rough, false, rep)]).then(([b, n, r]) => {
+    mat.map = b; mat.normalMap = n; mat.roughnessMap = r; mat.roughness = 1; mat.color.set('#ffffff'); mat.normalScale.set(1, 1); mat.needsUpdate = true; if (pt && ptOn) pt.updateMaterials(); invalidate();
+  }).catch(() => {});
+  matCache.set(k, mat); return mat;
+}
+
+// ── 장면 ──
+function boxUV(g, w, h, d) { const uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) { const i = f * 4 + v; uv.setXY(i, uv.getX(i) * dims[f][0], uv.getY(i) * dims[f][1]); } return g; }
+function box(w, h, d, mat, x, y, z) { const g = boxUV(new T.BoxGeometry(w, h, d), w, h, d), m = new T.Mesh(g, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; }
+function disposeGroup(g) { if (!g) return; g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); scene.remove(g); }
+function shapeGeo(pts, rot) {
+  const s = new T.Shape(pts.map(([x, y]) => new T.Vector2(x * MM, -y * MM))), g = new T.ShapeGeometry(s);
+  if (rot) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, -uv.getY(i), uv.getX(i)); }
+  g.rotateX(-Math.PI / 2); return g;
+}
+function wallFaceMesh(f, mat) {
+  const len = (f.a1 - f.a0) * MM, hh = (f.t - f.b) * MM, g = new T.PlaneGeometry(len, hh), uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, f.a0 * MM + uv.getX(i) * len, f.b * MM + uv.getY(i) * hh); // 벽선 따라 무늬가 이어지게
+  const m = new T.Mesh(g, mat), mid = (f.a0 + f.a1) / 2 * MM, y = (f.b + f.t) / 2 * MM;
+  if (f.axis === 'h') { m.position.set(mid, y, f.c * MM); m.rotation.y = f.n[1] > 0 ? 0 : Math.PI; } else { m.position.set(f.c * MM, y, mid); m.rotation.y = f.n[0] > 0 ? Math.PI / 2 : -Math.PI / 2; }
+  // 무늬 방향: 평면 기본 u는 +x. 뒤집힌 면도 같은 방향으로 보이게 u를 맞춘다
+  if ((f.axis === 'h' && f.n[1] < 0) || (f.axis === 'v' && f.n[0] < 0)) { for (let i = 0; i < uv.count; i++) uv.setX(i, (f.a0 + f.a1) * MM - uv.getX(i)); }
+  m.receiveShadow = true; return m;
+}
+function surfMat(roomId, part) { const r = ROOMS.find((x) => x.id === roomId), s = (S0().surf || {})[roomId] || {}, key = s[part];
+  const lib = key && libMat(key); if (lib) return lib;
+  return part === 'floor' ? (r.wet ? M.wetFloor() : M.floor()) : r.wet && /bath/.test(roomId) ? M.wetWall() : M.wall(); }
+function buildShell() {
+  disposeGroup(shellG); shellG = new T.Group(); scene.add(shellG);
+  const s = S0(), H = +s.ceil || C.CEIL, walk = ui.mode === 'walk', cut = !walk && ui.cut ? 1050 : 0;
+  piecesFull = C.wallPieces(ROOMS, OPEN, H); pieces = cut ? C.wallPieces(ROOMS, OPEN, H, cut) : piecesFull;
+  const mats = [M.side(), M.side(), M.top(), M.side(), M.side(), M.side()];
+  pieces.forEach((p) => { const r = C.pieceRect(p), w = (r.x1 - r.x0) * MM, d = (r.y1 - r.y0) * MM, h = (p.t - p.b) * MM;
+    const m = new T.Mesh(new T.BoxGeometry(w, h, d), mats); m.position.set((r.x0 + r.x1) / 2 * MM, (p.b + p.t) / 2 * MM, (r.y0 + r.y1) / 2 * MM); m.castShadow = m.receiveShadow = true; shellG.add(m); });
+  ROOMS.forEach((r) => {
+    const fl = new T.Mesh(shapeGeo(r.pts, (s.surf[r.id] || {}).frot), surfMat(r.id, 'floor')); fl.receiveShadow = true; fl.userData.floor = r.id; shellG.add(fl);
+    if (walk) { const ce = new T.Mesh(shapeGeo(r.pts), M.ceil()); ce.position.y = H * MM; shellG.add(ce); }
+    const wm = surfMat(r.id, 'wall'); C.roomFaces(r, OPEN, H, cut).forEach((f) => shellG.add(wallFaceMesh(f, wm)));
+  });
+  // 문틀·창틀·유리
+  OPEN.filter((o) => o.kind !== 'open').forEach((o) => {
+    const top = Math.min(o.t, cut || Infinity), len = o.a1 - o.a0, along = (a, b, wdt, dep, mat, y0, y1) => { if (y1 <= y0) return;
+      const cx = (a + b) / 2, h = y1 - y0, m = o.axis === 'h' ? box((b - a) * MM, h * MM, dep * MM, mat, cx * MM, (y0 + h / 2) * MM, o.c * MM) : box(dep * MM, h * MM, (b - a) * MM, mat, o.c * MM, (y0 + h / 2) * MM, cx * MM); shellG.add(m); };
+    if (o.kind === 'door') { const fw = 40, dep = C.WALL_T + 24, fm = M.frame(); along(o.a0, o.a0 + fw, fw, dep, fm, 0, top); along(o.a1 - fw, o.a1, fw, dep, fm, 0, top); if (o.t <= top) along(o.a0, o.a1, fw, dep, fm, o.t - fw, o.t); return; }
+    const fw = 55, dep = 70, wf = M.wframe(), b = o.b; if (b >= top) return;
+    along(o.a0, o.a0 + fw, fw, dep, wf, b, top); along(o.a1 - fw, o.a1, fw, dep, wf, b, top); along(o.a0, o.a1, fw, dep, wf, b, b + fw); if (o.t <= top) along(o.a0, o.a1, fw, dep, wf, o.t - fw, o.t);
+    const n = Math.max(2, Math.round(len / 1300)); for (let i = 1; i < n; i++) { const x = o.a0 + (len / n) * i; along(x - 30, x + 30, 60, dep, wf, b, top); }
+    const gl = o.axis === 'h' ? new T.Mesh(new T.PlaneGeometry(len * MM, (top - b) * MM), M.glass()) : new T.Mesh(new T.PlaneGeometry(len * MM, (top - b) * MM), M.glass());
+    if (o.axis === 'h') gl.position.set((o.a0 + o.a1) / 2 * MM, (b + top) / 2 * MM, o.c * MM); else { gl.position.set(o.c * MM, (b + top) / 2 * MM, (o.a0 + o.a1) / 2 * MM); gl.rotation.y = Math.PI / 2; }
+    gl.material = M.glass(); gl.castShadow = false; gl.userData.glass = true; gl.visible = !ptOn; shellG.add(gl);
+  });
+}
+function itemMat(it, role) {
+  const k = C.KINDS[it.kind] || C.KINDS.box, softMain = it.kind === 'sofa' || it.kind === 'rug';
+  if (role === 'main' || (role === 'soft' && softMain)) { const lib = it.mat && libMat(it.mat); if (lib) return lib; const hex = it.color || k.color; return role === 'soft' ? M.soft(hex) : colorMat(hex, 0.55); }
+  if (role === 'soft') return M.soft('#ece8e1');
+  return (M[role] || M.dark)();
+}
+function buildFurn() {
+  disposeGroup(furnG); furnG = new T.Group(); scene.add(furnG); hit = [];
+  const items = S0().items || [], bad = C.collisions(items, piecesFull);
+  items.forEach((it) => {
+    const g = new T.Group(); g.userData.id = it.id;
+    C.parts(it).forEach((p) => { let m;
+      if (p.s === 'box') m = box(p.w * MM, p.h * MM, p.d * MM, itemMat(it, p.m), p.x * MM, p.y * MM, p.z * MM);
+      else { m = new T.Mesh(new T.CylinderGeometry(p.r * MM, p.r * MM, p.len * MM, 40), itemMat(it, p.m)); m.position.set(p.x * MM, p.y * MM, p.z * MM); if (p.axis === 'z') m.rotation.x = Math.PI / 2; m.castShadow = true; }
+      m.userData.id = it.id; hit.push(m); g.add(m); });
+    if (ui.sel === it.id || bad[it.id]) { const e = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(it.w * MM + 0.02, it.h * MM + 0.02, it.d * MM + 0.02)), new T.LineBasicMaterial({ color: bad[it.id] ? 0xe5484d : 0x2f74d0 }));
+      e.position.y = it.h * MM / 2; g.add(e); }
+    g.position.set(it.x * MM, (+it.z || 0) * MM, it.y * MM); g.rotation.y = -((+it.rot || 0) * Math.PI) / 180; furnG.add(g);
+  });
+}
+function sunDir() { // 발코니 방향과 시간으로 해의 방향(평면 좌표)을 정한다. 겨울(1~2월) 서울 기준 근사.
+  const face = (FACES[S0().face || 'S'] || FACES.S)[1], t = ui.time, az = ((t - 12) * 15 + face) * Math.PI / 180, el = Math.max(6, 33 - Math.abs(t - 12) * 5.2) * Math.PI / 180;
+  const hx = -Math.cos(az), hy = -Math.sin(az); // 남쪽 = 평면 왼쪽(-x)
+  return new T.Vector3(hx * Math.cos(el), Math.sin(el), hy * Math.cos(el)).normalize();
+}
+function placeSun() { const c = new T.Vector3(5.35, 0, 4.2), d = sunDir(); sun.position.copy(c).addScaledVector(d, 20); sun.target.position.copy(c); sun.target.updateMatrixWorld(); }
+function rebuild(force) {
+  const s = S0(), sig = { shell: JSON.stringify([s.ceil, s.surf, s.mats, ui.mode === 'walk', ui.cut]), furn: JSON.stringify([s.items, ui.sel, s.mats, s.ceil]) };
+  if (force || sig.shell !== lastSig.shell) buildShell();
+  if (force || sig.furn !== lastSig.furn || sig.shell !== lastSig.shell) buildFurn();
+  lastSig = sig; placeSun(); if (pt && ptOn) ptScene(); invalidate();
+}
+
+// ── 카메라 ──
+// 위에서 보기: 집 전체가 들어가게, 위쪽 도구 막대 자리를 남긴다
+function fitOrtho() { const el = $('.sim-view'), a = el.clientWidth / Math.max(1, el.clientHeight), vh = Math.max(11, 12.4 / a); camO.left = -vh * a / 2; camO.right = vh * a / 2; camO.top = vh / 2; camO.bottom = -vh / 2; camO.updateProjectionMatrix(); }
+function setMode(mode) {
+  ui.mode = mode; if (controls) controls.dispose();
+  cam = mode === 'top' ? camO : camP; controls = new T.OrbitControls(cam, R.domElement); controls.addEventListener('change', () => { if (pt && ptOn) pt.updateCamera(); invalidate(); });
+  if (mode === 'top') { camO.position.set(5.35, 30, 3.75); camO.up.set(0, 0, -1); camO.lookAt(5.35, 0, 3.75); controls.target.set(5.35, 0, 3.75); controls.enableRotate = false; controls.screenSpacePanning = true;
+    controls.mouseButtons = { LEFT: T.MOUSE.PAN, MIDDLE: T.MOUSE.DOLLY, RIGHT: T.MOUSE.PAN }; controls.touches = { ONE: T.TOUCH.PAN, TWO: T.TOUCH.DOLLY_PAN }; controls.minZoom = 0.6; controls.maxZoom = 6; fitOrtho(); }
+  else if (mode === 'orbit') { camP.fov = 45; camP.up.set(0, 1, 0); camP.position.set(5.35 + 2, 11.5, 4.2 + 10.5); controls.target.set(5.35, 0.4, 4.2); controls.maxPolarAngle = Math.PI * 0.48; controls.minDistance = 2; controls.maxDistance = 30; }
+  else { // 방 가운데 눈높이에서, 가장 멀리 트인 쪽을 바라본다
+    const r = ROOMS.find((x) => x.id === ui.walk) || ROOMS[0], c = center(r), cl = C.clearance({ x: c[0], y: c[1], w: 10, d: 10, h: 1500, rot: 0 }, C.wallPieces(ROOMS, OPEN, +S0().ceil || C.CEIL));
+    const dir = [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]].sort((a, b) => (cl[b[0]] ?? 99999) - (cl[a[0]] ?? 99999))[0];
+    const back = Math.min(0.6, ((cl[{ left: 'right', right: 'left', up: 'down', down: 'up' }[dir[0]]] ?? 600) * MM) * 0.5); // 뒤로 조금 물러서서 더 넓게
+    camP.fov = 70; camP.up.set(0, 1, 0); camP.position.set(c[0] * MM - dir[1] * back, 1.45, c[1] * MM - dir[2] * back); controls.target.set(camP.position.x + dir[1] * 0.01, 1.45, camP.position.z + dir[2] * 0.01);
+    controls.enableZoom = false; controls.enablePan = false; controls.rotateSpeed = -0.35; }
+  scene.environmentIntensity = ptOn ? 0.9 : mode === 'walk' ? 0.75 : 0.45; hemi.intensity = mode === 'walk' ? 0.8 : 0.55;
+  camP.updateProjectionMatrix(); controls.update(); rebuild();
+}
+function center(r) { // 다각형 무게중심
+  let a = 0, x = 0, y = 0; C.edges(r.pts).forEach(([p, q]) => { const k = p[0] * q[1] - q[0] * p[1]; a += k; x += (p[0] + q[0]) * k; y += (p[1] + q[1]) * k; }); return [x / (3 * a), y / (3 * a)];
+}
+
+// ── 그리기 ──
+function invalidate() { if (!frameReq && R) frameReq = requestAnimationFrame(draw); }
+function draw() {
+  frameReq = 0; if (!R || !host || host.hidden) return;
+  if (pt && ptOn) { pt.renderSample(); const n = Math.floor(pt.samples), el = $('.sim-pt b'); if (el) el.textContent = pt.isCompiling ? '준비 중' : `${Math.min(n, ui.ptTarget)} / ${ui.ptTarget}`; if (n < ui.ptTarget) invalidate(); else ptDone(); return; }
+  R.render(scene, cam); labels();
+}
+function labels() {
+  const box = $('.sim-labels'); if (!box) return;
+  if (ui.mode !== 'top') { box.innerHTML = ''; return; }
+  const w = R.domElement.clientWidth, h = R.domElement.clientHeight, v = new T.Vector3();
+  box.innerHTML = ROOMS.map((r) => { const c = center(r); v.set(c[0] * MM, 0, c[1] * MM).project(cam); return `<span style="left:${((v.x + 1) / 2) * w}px;top:${((1 - v.y) / 2) * h}px">${esc(r.name.replace(/\(.*\)/, ''))}</span>`; }).join('');
+}
+
+// ── 고품질 렌더(경로 추적) ──
+async function startPT() {
+  if (!pt) { pt = new T.WebGLPathTracer(R); pt.tiles.set(2, 2); pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0; pt.bounces = 5; pt.filterGlossyFactor = 1; }
+  pt.renderScale = Math.min(1, 1.25 / (window.devicePixelRatio || 1)); ui.ptTarget = matchMedia('(max-width: 700px)').matches ? 160 : 400;
+  if (!skyTex) { skyTex = new T.GradientEquirectTexture(); skyTex.topColor.set('#d6e6ff'); skyTex.bottomColor.set('#f4efe6'); skyTex.update(); }
+  scene.environment = skyTex; scene.background = skyTex; scene.environmentIntensity = 0.8; hemi.visible = false; sun.intensity = 2.4; R.toneMappingExposure = 0.85;
+  glass(false); // 유리는 잡음과 계산 시간을 크게 늘려서, 고품질 렌더에서는 창을 열어 둔 것으로 계산한다
+  ptOn = true; panelPT(); await ptScene();
+}
+// 장면 구조(BVH) 만들기: 일꾼 스레드 없이 바로 만든다. 화면에 「준비 중」이 먼저 보이도록 한 박자 쉬고 시작.
+function ptScene() { const el = $('.sim-pt b'); if (el) el.textContent = '준비 중'; return new Promise((ok) => setTimeout(() => { if (ptOn) pt.setScene(scene, cam); invalidate(); ok(); }, 60)); }
+function ptDone() { const b = $('.sim-pt'); if (b) b.classList.add('done'); }
+function stopPT() { ptOn = false; scene.environment = pmremEnv; scene.background = new T.Color('#dfe6ec'); scene.environmentIntensity = ui.mode === 'walk' ? 0.75 : 0.45; hemi.visible = true; sun.intensity = 2.4; R.toneMappingExposure = 1; glass(true); panelPT(); invalidate(); }
+function glass(on) { if (shellG) shellG.children.forEach((m) => { if (m.userData.glass) m.visible = on; }); }
+function panelPT() { const el = $('.sim-pt'); if (!el) return; el.hidden = !ptOn; el.classList.remove('done'); }
+function savePT() { R.domElement.toBlob((b) => { if (!b) return ctx.toast('저장할 수 없습니다'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `3d-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.png`; document.body.appendChild(a); a.click(); a.remove(); }, 'image/png'); }
+
+// ── 가구 끌기 ──
+const ray = new T.Raycaster(), ndc = new T.Vector2(), floorPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+let drag = null, down = null;
+function pointer(e) { const r = R.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam); }
+function onDown(e) {
+  if (ptOn || e.button > 0) return; down = { x: e.clientX, y: e.clientY };
+  if (ui.mode === 'walk' || ctx.readonly) return;
+  pointer(e); const h = ray.intersectObjects(hit, false)[0]; if (!h) return;
+  const id = h.object.userData.id, it = S0().items.find((x) => x.id === id); if (!it) return;
+  e.stopImmediatePropagation(); e.preventDefault(); R.domElement.setPointerCapture(e.pointerId); controls.enabled = false;
+  floorPlane.constant = -((+it.z || 0) * MM); const p = new T.Vector3(); ray.ray.intersectPlane(floorPlane, p);
+  drag = { id, dx: it.x - p.x / MM, dy: it.y - p.z / MM, moved: false, x: it.x, y: it.y };
+  if (ui.sel !== id) { ui.sel = id; ui.tab = 'furn'; panel(); buildFurn(); invalidate(); }
+}
+function onMove(e) {
+  if (!drag) return; pointer(e); const p = new T.Vector3(); if (!ray.ray.intersectPlane(floorPlane, p)) return;
+  const x = Math.round((p.x / MM + drag.dx) / 10) * 10, y = Math.round((p.z / MM + drag.dy) / 10) * 10; if (Math.abs(x - drag.x) + Math.abs(y - drag.y) < 1) return;
+  drag.x = x; drag.y = y; drag.moved = true; const g = furnG.children.find((c) => c.userData.id === drag.id); if (g) { g.position.x = x * MM; g.position.z = y * MM; }
+  const info = $('.sim-drag'); if (info) { const it = Object.assign({}, S0().items.find((t) => t.id === drag.id), { x, y }), c = C.clearance(it, piecesFull); info.hidden = false; info.textContent = clrTxt(c); }
+  invalidate();
+}
+function onUp(e) {
+  const tap = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6; down = null;
+  if (drag) { const d = drag; drag = null; controls.enabled = true; const info = $('.sim-drag'); if (info) info.hidden = true;
+    if (d.moved) commit((s) => { const it = s.items.find((t) => t.id === d.id); if (it) { it.x = d.x; it.y = d.y; } }); return; }
+  if (!tap || ptOn) return; pointer(e);
+  if (ui.mode === 'walk') { const f = ray.intersectObjects(shellG.children.filter((m) => m.userData.floor), false)[0]; if (f) { const dx = f.point.x - camP.position.x, dz = f.point.z - camP.position.z; camP.position.set(f.point.x, 1.5, f.point.z); controls.target.x += dx; controls.target.z += dz; controls.update(); } return; }
+  if (ui.sel && !ray.intersectObjects(hit, false)[0]) { ui.sel = null; panel(); buildFurn(); invalidate(); }
+}
+const clrTxt = (c) => ['왼쪽', 'left', '오른쪽', 'right', '위', 'up', '아래', 'down'].reduce((a, _, i, arr) => (i % 2 ? a : a.concat(c[arr[i + 1]] === null ? [] : [`${arr[i]} 벽 ${mm(c[arr[i + 1]])}`])), []).join(' · ') || '주변에 벽 없음';
+
+// ── 패널 ──
+function shell() {
+  host.innerHTML = `<div class="sim-wrap ${ui.full ? 'full' : ''}"><div class="sim-view"><div class="sim-labels"></div>
+    <div class="sim-tools"><div class="seg small">${[['top', '위에서'], ['orbit', '둘러보기'], ['walk', '방 안에서']].map(([k, l]) => `<button data-s="mode" data-k="${k}" class="${ui.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <button class="btn small ${ui.cut ? 'on' : ''}" data-s="cut" title="벽을 허리 높이로 잘라 보기">벽 낮추기</button><button class="btn small" data-s="full" aria-label="크게 보기">${ui.full ? '작게' : '크게'}</button></div>
+    <div class="sim-drag" hidden></div>
+    <div class="sim-pt" hidden><span>사진처럼 계산하는 중 <b></b></span><button class="btn small" data-s="ptSave">사진 저장</button><button class="btn small" data-s="ptStop">닫기</button></div></div>
+    <div class="sim-bar">${ui.mode === 'walk' ? `<select data-sc="walk" aria-label="방">${ROOMS.map((r) => `<option value="${r.id}" ${ui.walk === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : ''}
+      <label class="sim-time">햇빛 ${ui.time}시<input type="range" min="8" max="18" step="1" value="${ui.time}" data-si="time"></label><button class="btn small primary" data-s="pt">사진처럼 렌더</button></div>
+    <div class="seg">${[['furn', '가구'], ['surf', '바닥·벽'], ['lib', '자재 보관함']].map(([k, l]) => `<button data-s="tab" data-k="${k}" class="${ui.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="sim-panel"></div></div><div class="sim-modal"></div>`;
+}
+const libOpts = (sel, use) => { const ms = Object.values(S0().mats || {}).filter((m) => !use || m.use === 'any' || m.use === use || !m.use); return ms.map((m) => `<option value="${m.id}" ${sel === m.id ? 'selected' : ''}>${esc(m.name)}${m.brand ? ' · ' + esc(m.brand) : ''}</option>`).join(''); };
+function panel() {
+  const el = $('.sim-panel'); if (!el) return; const s = S0(), items = s.items || [], bad = C.collisions(items, piecesFull);
+  if (ui.tab === 'furn') {
+    const it = items.find((x) => x.id === ui.sel), k = it && (C.KINDS[it.kind] || C.KINDS.box);
+    const sel = it ? `<div class="card sim-sel"><div class="row-main"><b>${esc(it.name || k.label)}</b><small>${esc(k.label)} · ${esc(roomName((C.roomAt(ROOMS, it.x, it.y) || {}).id))}</small></div>
+      ${bad[it.id] ? `<div class="alert bad">${bad[it.id].includes('wall') ? '벽에 걸립니다. ' : ''}${bad[it.id].filter((x) => x !== 'wall').map((x) => esc((items.find((o) => o.id === x) || {}).name || '다른 가구')).join(', ')}${bad[it.id].some((x) => x !== 'wall') ? '와(과) 겹칩니다.' : ''}</div>` : ''}
+      <p class="sim-clr">${clrTxt(C.clearance(it, piecesFull))}</p>
+      <div class="form2"><label class="full">이름<input data-sc="f" data-k="name" value="${esc(it.name || '')}" placeholder="${esc(k.label)}"></label>
+      <label>가로(mm)<input type="number" inputmode="numeric" data-sc="f" data-k="w" value="${it.w}"></label><label>깊이(mm)<input type="number" inputmode="numeric" data-sc="f" data-k="d" value="${it.d}"></label>
+      <label>높이(mm)<input type="number" inputmode="numeric" data-sc="f" data-k="h" value="${it.h}"></label><label>바닥에서(mm)<input type="number" inputmode="numeric" data-sc="f" data-k="z" value="${+it.z || 0}"></label>
+      <label>X 위치(mm)<input type="number" inputmode="numeric" data-sc="f" data-k="x" value="${Math.round(it.x)}"></label><label>Y 위치(mm)<input type="number" inputmode="numeric" data-sc="f" data-k="y" value="${Math.round(it.y)}"></label>
+      <label>색<input type="color" data-sc="f" data-k="color" value="${it.color || k.color}"></label><label>자재(필름 등)<select data-sc="f" data-k="mat"><option value="">색만 쓰기</option>${libOpts(it.mat)}</select></label></div>
+      <div class="sim-btns"><button class="btn small" data-s="rot" data-d="-15">↺ 15°</button><button class="btn small" data-s="rot" data-d="15">↻ 15°</button><button class="btn small" data-s="rot" data-d="90">↻ 90°</button>
+      <button class="btn small" data-s="snap">벽에 붙이기</button><button class="btn small" data-s="dup">복제</button><button class="btn small danger" data-s="delItem">삭제</button></div></div>` : '';
+    const kd = C.KINDS[ui.kind] || C.KINDS.bed;
+    el.innerHTML = `${sel}<div class="card"><h3>가구 추가</h3><form data-sf="addItem" class="form2">
+      <label>종류<select name="kind" data-sc="kind">${Object.entries(C.KINDS).map(([k, v]) => `<option value="${k}" ${ui.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+      <label>놓을 곳<select name="room">${ROOMS.map((r) => `<option value="${r.id}" ${(ui.addRoom || 'r_living') === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+      <label>가로(mm)<input name="w" type="number" inputmode="numeric" value="${kd.w}" required></label><label>깊이(mm)<input name="d" type="number" inputmode="numeric" value="${kd.d}" required></label>
+      <label>높이(mm)<input name="h" type="number" inputmode="numeric" value="${kd.h}" required></label><label>이름(선택)<input name="name" placeholder="예: 안방 침대"></label>
+      <button class="btn primary full">추가</button></form><small class="muted">집에 있는 가구를 줄자로 재서 넣으세요. 가로는 정면에서 본 폭, 깊이는 벽에서 앞쪽까지입니다.</small></div>
+      <h2>배치한 가구 ${items.length ? `<small>${items.length}개</small>` : ''}</h2><div class="card list">${items.length ? items.map((x) => `<button class="row ${ui.sel === x.id ? 'on' : ''}" data-s="pick" data-id="${x.id}"><span class="row-main"><b>${esc(x.name || (C.KINDS[x.kind] || C.KINDS.box).label)}</b><small>${x.w}×${x.d}×${x.h} · ${esc(roomName((C.roomAt(ROOMS, x.x, x.y) || {}).id))}</small></span>${bad[x.id] ? '<i class="tag neg">겹침</i>' : ''}</button>`).join('') : '<p class="empty">아직 없습니다.</p>'}</div>
+      <p class="hint">「위에서」 보기에서 가구를 손가락으로 끌어 옮깁니다. 빨간 테두리는 벽이나 다른 가구와 겹친다는 뜻입니다. 치수는 줄자로 잰 값을 mm로 넣으세요.</p>`;
+  } else if (ui.tab === 'surf') {
+    el.innerHTML = `<div class="card form2"><label>천장 높이(mm)<input type="number" inputmode="numeric" data-sc="ceil" value="${+s.ceil || C.CEIL}"></label>
+      <label>발코니 방향<select data-sc="face">${Object.entries(FACES).map(([k, [l]]) => `<option value="${k}" ${(s.face || 'S') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <small class="muted full">천장 높이는 실측 전 일반값(2.3m)입니다. 발코니 방향은 햇빛이 들어오는 방향을 정합니다.</small></div>
+      <div class="card"><h3>한 번에 바꾸기</h3><div class="form2"><label>모든 방 바닥<select data-sc="allFloor"><option value="">선택</option><option value="-">기본</option>${libOpts('', 'floor')}</select></label>
+      <label>모든 방 벽<select data-sc="allWall"><option value="">선택</option><option value="-">기본</option>${libOpts('', 'wall')}</select></label></div><small class="muted">욕실·발코니·다용도실은 제외하고 바꿉니다.</small></div>
+      <div class="card list">${ROOMS.map((r) => { const u = s.surf[r.id] || {}; return `<div class="sim-room"><b>${esc(r.name)}</b><div class="form2">
+        <label>바닥<select data-sc="surf" data-id="${r.id}" data-k="floor"><option value="">기본</option>${libOpts(u.floor, 'floor')}</select></label>
+        <label>벽<select data-sc="surf" data-id="${r.id}" data-k="wall"><option value="">기본</option>${libOpts(u.wall, 'wall')}</select></label></div>
+        ${u.floor ? `<button class="btn small ghost" data-s="frot" data-id="${r.id}">바닥 결 방향 돌리기 (${u.frot ? '가로' : '세로'})</button>` : ''}</div>`; }).join('')}</div>
+      ${Object.keys(s.mats).length ? '' : '<p class="hint">먼저 「자재 보관함」에서 샘플창고 자재를 골라 담으세요.</p>'}`;
+  } else {
+    const ms = Object.values(s.mats || {});
+    el.innerHTML = `<div class="sim-btns"><button class="btn primary" data-s="browse" ${ctx.NET.on ? '' : 'disabled'}>샘플창고에서 찾기</button><button class="btn" data-s="ownPhoto">내 사진으로 만들기</button></div>
+      ${ctx.NET.on ? '' : '<p class="alert warn">샘플창고 검색은 서버에 연결된 상태에서만 됩니다.</p>'}
+      <div class="sim-lib">${ms.length ? ms.map((m) => `<div class="card sim-mat"><img data-ph="${m.maps.base}" alt=""><div class="row-main"><b>${esc(m.name)}</b><small>${esc([m.brand, m.model, C.TYPES[m.type] || (m.src === 'photo' ? '내 사진' : '')].filter(Boolean).join(' · '))}</small>
+        <small class="muted">${m.tile ? `무늬 한 칸 ${Math.round(m.tile[0])}×${Math.round(m.tile[1])}mm` : ''}${m.target ? ' · 실물 보정됨' : ''}</small></div>
+        <div class="sim-btns"><button class="btn small" data-s="editMat" data-id="${m.id}">편집</button><button class="btn small danger" data-s="delMat" data-id="${m.id}">삭제</button></div></div>`).join('') : '<p class="empty">담은 자재가 없습니다.</p>'}</div>
+      <p class="hint">샘플창고 사진에서 무늬를 떼어 와 실제 크기로 반복해 입힙니다. 사진에 찍힌 조명은 걷어 내고, 광택과 요철은 자재 종류에 맞춰 만듭니다. 샘플을 받았다면 「편집 → 실물 보정」으로 흰 종이와 함께 찍은 사진을 올려 색을 맞추세요.</p>`;
+    el.querySelectorAll('img[data-ph]').forEach((im) => ctx.PH.url(im.dataset.ph).then((u) => { if (u) im.src = u; }).catch(() => {}));
+  }
+}
+function toolsSync() { host.querySelectorAll('[data-s="mode"]').forEach((b) => b.classList.toggle('on', b.dataset.k === ui.mode)); }
+
+// ── 동작 ──
+const ACT = {
+  mode: (d) => { if (ptOn) stopPT(); setMode(d.k); shell(); attachCanvas(); panel(); },
+  cut: () => { ui.cut = !ui.cut; shell(); attachCanvas(); panel(); rebuild(); },
+  full: () => { ui.full = !ui.full; shell(); attachCanvas(); panel(); },
+  tab: (d) => { ui.tab = d.k; host.querySelectorAll('[data-s="tab"]').forEach((b) => b.classList.toggle('on', b.dataset.k === d.k)); panel(); },
+  pick: (d) => { ui.sel = ui.sel === d.id ? null : d.id; panel(); buildFurn(); invalidate(); },
+  rot: (d) => commit((s) => { const it = s.items.find((x) => x.id === ui.sel); if (it) it.rot = (((+it.rot || 0) + +d.d) % 360 + 360) % 360; }),
+  dup: () => { const it = S0().items.find((x) => x.id === ui.sel); if (!it) return; const id = ctx.uid(); ui.sel = id; commit((s) => s.items.push(Object.assign({}, it, { id, x: it.x + 200, y: it.y + 200, name: it.name ? it.name + ' 2' : '', by: ctx.ME() }))); },
+  delItem: () => { const id = ui.sel; ui.sel = null; commit((s) => { s.items = s.items.filter((x) => x.id !== id); }); },
+  snap: () => { const it = S0().items.find((x) => x.id === ui.sel); if (!it) return; const c = C.clearance(it, piecesFull), opts = [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]].filter(([k]) => c[k] !== null).sort((a, b) => c[a[0]] - c[b[0]]);
+    if (!opts.length) return ctx.toast('가까운 벽이 없습니다'); const [k, sx, sy] = opts[0]; commit((s) => { const t = s.items.find((x) => x.id === it.id); t.x += sx * c[k]; t.y += sy * c[k]; }); },
+  pt: () => { if (ptOn) return; startPT().catch((e) => { ctx.toast('이 기기에서는 고품질 렌더를 할 수 없습니다'); console.error(e); stopPT(); }); },
+  ptStop: () => stopPT(), ptSave: () => savePT(),
+  frot: (d) => commit((s) => { const u = (s.surf[d.id] = s.surf[d.id] || {}); u.frot = u.frot ? 0 : 1; }),
+  browse: () => openBrowser(), ownPhoto: () => openEditor({ src: 'photo' }),
+  editMat: (d) => openEditor({ edit: S0().mats[d.id] }),
+  delMat: (d) => { const s = S0(), used = Object.values(s.surf).some((u) => u.floor === d.id || u.wall === d.id) || s.items.some((x) => x.mat === d.id); if (!confirm(used ? '이 자재를 쓰는 바닥·벽·가구는 기본 마감으로 돌아갑니다. 삭제할까요?' : '이 자재를 삭제할까요?')) return;
+    const m = s.mats[d.id]; commit((x) => { delete x.mats[d.id]; Object.values(x.surf).forEach((u) => { if (u.floor === d.id) delete u.floor; if (u.wall === d.id) delete u.wall; }); x.items.forEach((t) => { if (t.mat === d.id) delete t.mat; }); });
+    if (m) [m.maps.base, m.maps.normal, m.maps.rough, m.srcPhoto].filter(Boolean).forEach(delPhoto); },
+};
+const CHG = {
+  walk: (d, el) => { ui.walk = el.value; setMode('walk'); },
+  kind: (d, el) => { ui.kind = el.value; const f = el.form, k = C.KINDS[el.value]; f.w.value = k.w; f.d.value = k.d; f.h.value = k.h; },
+  f: (d, el) => commit((s) => { const it = s.items.find((x) => x.id === ui.sel); if (!it) return; const num = ['w', 'd', 'h', 'z', 'x', 'y'].includes(d.k);
+    if (num) { const v = +el.value; if (!isFinite(v) || (['w', 'd', 'h'].includes(d.k) && v < 10)) return; it[d.k] = Math.round(v); } else if (el.value) it[d.k] = el.value.slice(0, 30); else delete it[d.k]; }),
+  ceil: (d, el) => { const v = +el.value; if (v >= 2000 && v <= 3500) commit((s) => { s.ceil = Math.round(v); }); },
+  face: (d, el) => commit((s) => { s.face = el.value; }),
+  surf: (d, el) => commit((s) => { const u = (s.surf[d.id] = s.surf[d.id] || {}); if (el.value) u[d.k] = el.value; else delete u[d.k]; }),
+  allFloor: (d, el) => setAll('floor', el.value), allWall: (d, el) => setAll('wall', el.value),
+};
+function setAll(part, v) { if (!v) return; commit((s) => ROOMS.filter((r) => !r.wet).forEach((r) => { const u = (s.surf[r.id] = s.surf[r.id] || {}); if (v === '-') delete u[part]; else u[part] = v; })); }
+const FORM = {
+  addItem: (f) => { const k = C.KINDS[f.kind] || C.KINDS.box, r = ROOMS.find((x) => x.id === f.room) || ROOMS[0], c = center(r), id = ctx.uid(); ui.addRoom = r.id; ui.sel = id;
+    commit((s) => s.items.push({ id, kind: f.kind, name: (f.name || '').trim().slice(0, 30), x: Math.round(c[0] / 10) * 10, y: Math.round(c[1] / 10) * 10, z: k.z || 0, w: Math.max(10, +f.w || k.w), d: Math.max(10, +f.d || k.d), h: Math.max(5, +f.h || k.h), rot: 0, by: ctx.ME() }));
+  },
+};
+function delPhoto(id) { ctx.PH.del(id).catch(() => {}); if (ctx.NET.on) fetch('api/photo/' + id, { method: 'DELETE', headers: ctx.NET.h() }).catch(() => {}); }
+
+// ── 샘플창고 둘러보기 ──
+const bj = { lists: {}, blobs: new Map(), type: '1', q: '', color: '', page: 1 };
+async function bjBlob(url) { if (bj.blobs.has(url)) return bj.blobs.get(url);
+  const p = fetch('api/mat/img?u=' + encodeURIComponent(url), { headers: ctx.NET.h() }).then((r) => { if (!r.ok) throw new Error('img ' + r.status); return r.blob(); });
+  bj.blobs.set(url, p); p.catch(() => bj.blobs.delete(url)); return p; }
+const blobUrls = new Map();
+async function bjUrl(url) { if (!blobUrls.has(url)) blobUrls.set(url, bjBlob(url).then((b) => URL.createObjectURL(b))); return blobUrls.get(url); }
+async function bjList(t) { if (!bj.lists[t]) bj.lists[t] = fetch('api/mat/list?type=' + t, { headers: ctx.NET.h() }).then((r) => { if (!r.ok) throw new Error('list'); return r.json(); }).then((j) => j.list); bj.lists[t].catch(() => delete bj.lists[t]); return bj.lists[t]; }
+let io = null;
+function lazyImgs(root) { if (!io) io = new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting) return; io.unobserve(e.target); bjUrl(e.target.dataset.bj).then((u) => (e.target.src = u)).catch(() => e.target.classList.add('err')); }), { rootMargin: '200px' });
+  root.querySelectorAll('img[data-bj]').forEach((im) => io.observe(im)); }
+async function openBrowser() {
+  const box = $('.sim-modal'); box.innerHTML = `<div class="sim-ov"><div class="sim-ov-in"><div class="sim-ov-h"><b>샘플창고 자재</b><button class="btn small" data-s2="close">닫기</button></div>
+    <div class="seg small">${Object.entries(C.TYPES).map(([k, l]) => `<button data-s2="btype" data-k="${k}" class="${bj.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <input class="search" data-s2i="q" placeholder="이름·브랜드·품번 검색" value="${esc(bj.q)}"><div class="sim-colors"></div><div class="sim-grid"><p class="empty">불러오는 중…</p></div></div></div>`;
+  document.body.classList.add('modal'); renderGrid();
+}
+async function renderGrid() {
+  const grid = $('.sim-grid'), cl = $('.sim-colors'); if (!grid) return; let list;
+  try { list = await bjList(bj.type); } catch (e) { grid.innerHTML = '<p class="alert bad">샘플창고 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.</p>'; return; }
+  const colors = [...new Set(list.flatMap((x) => x.color || []))];
+  cl.innerHTML = ['', ...colors].map((c) => `<button class="chip ${bj.color === c ? 'on' : ''}" data-s2="bcolor" data-k="${esc(c)}">${c || '전체'}</button>`).join('');
+  const q = bj.q.trim().toLowerCase(), f = list.filter((x) => (!bj.color || (x.color || []).includes(bj.color)) && (!q || [x.name, x.brand, x.model, x.subCategory, x.sampleDisplayName].join(' ').toLowerCase().includes(q)));
+  const shown = f.slice(0, bj.page * 24);
+  grid.innerHTML = shown.length ? shown.map((x) => `<button class="sim-it" data-s2="bpick" data-id="${x.id}"><img data-bj="${esc(x.thumbnail)}" alt=""><b>${esc(x.name)}</b><small>${esc(x.brand)} · ${esc(x.model || '')}</small></button>`).join('')
+    + (f.length > shown.length ? `<button class="btn wide" data-s2="bmore">더 보기 (${f.length - shown.length}개 남음)</button>` : '') : '<p class="empty">조건에 맞는 자재가 없습니다.</p>';
+  lazyImgs(grid);
+}
+const ACT2 = {
+  close: () => { $('.sim-modal').innerHTML = ''; document.body.classList.remove('modal'); edDispose(); },
+  btype: (d) => { bj.type = d.k; bj.page = 1; bj.color = ''; host.querySelectorAll('[data-s2="btype"]').forEach((b) => b.classList.toggle('on', b.dataset.k === d.k)); renderGrid(); },
+  bcolor: (d) => { bj.color = d.k; bj.page = 1; renderGrid(); }, bmore: () => { bj.page++; renderGrid(); },
+  bpick: async (d) => { const it = (await bjList(bj.type)).find((x) => String(x.id) === d.id); if (it) openEditor({ bj: it }); },
+};
+
+// ── 자재 편집기 ──
+let ed = null;
+function edDispose() { if (ed && ed.pr) { ed.pr.R.dispose(); ed.pr = null; } if (ed && ed.raf) cancelAnimationFrame(ed.raf); ed = null; }
+const IMG_KEYS = [['thumbnail', '대표'], ['subImage1', '사진 1'], ['subImage2', '사진 2'], ['subImage3', '사진 3'], ['mainVideoThumbnail', '샘플'], ['mfrImage1', '제조사']];
+async function openEditor(o) {
+  edDispose();
+  const m = o.edit, it = o.bj || (m && m.bj) || null, pre = it ? C.presetFor(it) : { use: 'any', mode: 'cont', gloss: 0.3, bump: 0.3, pearl: 0, inner: [0, 0, 1, 1] };
+  ed = { it, m, src: m ? m.src : it ? 'bj' : 'photo', imgKey: m ? m.imgKey : pre.img, crop: m ? m.crop : null, mode: m ? m.mode : pre.mode, realW: m ? m.realW : pre.realW || 0, unit: m ? Object.assign({}, m.unit) : pre.unit ? Object.assign({}, pre.unit) : { w: 600, l: 600 },
+    gloss: m ? m.gloss : pre.gloss, bump: m ? m.bump : pre.bump, pearl: m ? m.pearl : pre.pearl, bright: m ? m.bright || 1 : 1, target: m ? m.target : null, use: m ? m.use : pre.use, pre, name: m ? m.name : it ? it.name : '', bmp: null, blob: null, cal: null };
+  const box = $('.sim-modal'); document.body.classList.add('modal');
+  const imgs = it ? IMG_KEYS.filter(([k]) => it[k]) : [];
+  box.innerHTML = `<div class="sim-ov"><div class="sim-ov-in ed"><div class="sim-ov-h"><b>${esc(it ? `${it.brand} ${it.name}` : '내 사진으로 자재 만들기')}</b><button class="btn small" data-s2="close">닫기</button></div>
+    ${it ? `<small class="muted">${esc([it.model, it.mainCategory, it.subCategory].filter(Boolean).join(' · '))}</small>` : ''}
+    <div class="sim-src">${imgs.map(([k, l]) => `<button data-s3="img" data-k="${k}" class="${ed.imgKey === k ? 'on' : ''}">${l}</button>`).join('')}<label class="btn small">내 사진<input type="file" accept="image/*" data-s3f="own" hidden></label></div>
+    <div class="sim-crop"><canvas class="ed-cv"></canvas><div class="ed-rect"><i class="h tl"></i><i class="h br"></i></div></div>
+    <small class="muted ed-tip"></small>
+    <div class="form2 ed-f"></div>
+    <div class="ed-pv"><canvas></canvas><small class="muted">미리보기: 빛을 비스듬히 돌려 광택·요철을 보여 줍니다</small></div>
+    <div class="card ed-cal"></div>
+    <div class="sim-btns"><button class="btn primary wide" data-s3="save">자재 보관함에 담기</button></div></div></div>`;
+  edFields(); edCal(); edPreviewInit();
+  if (m && m.srcPhoto) { const u = await ctx.PH.url(m.srcPhoto); if (u) await edLoad(await (await fetch(u)).blob(), true); }
+  else if (it) await edPickImg(ed.imgKey);
+  else edTip('「내 사진」으로 자재 사진을 올리세요. 자재가 화면을 가득 채우게, 정면에서, 그늘 없이 찍은 사진이 좋습니다.');
+}
+const edTip = (t) => { const el = $('.ed-tip'); if (el) el.textContent = t; };
+async function edPickImg(k) { if (!ed || !ed.it || !ed.it[k]) return; ed.imgKey = k; ed.src = 'bj'; ed.blobChanged = true; host.querySelectorAll('[data-s3="img"]').forEach((b) => b.classList.toggle('on', b.dataset.k === k)); edTip('사진을 받는 중…');
+  try { await edLoad(await bjBlob(ed.it[k]), false); } catch (e) { edTip('사진을 받지 못했습니다. 다른 사진을 골라 보세요.'); } }
+async function edLoad(blob, keepCrop) {
+  if (!ed) return; ed.blob = blob; ed.bmp = await createImageBitmap(blob);
+  const cv = $('.ed-cv'), wrap = $('.sim-crop'), W = wrap.clientWidth || 320, k = Math.min(W / ed.bmp.width, 420 / ed.bmp.height); cv.width = Math.round(ed.bmp.width * k); cv.height = Math.round(ed.bmp.height * k);
+  cv.getContext('2d').drawImage(ed.bmp, 0, 0, cv.width, cv.height);
+  if (!keepCrop || !ed.crop) {
+    // 배경 위 샘플을 찾아 자르고, 종류별로 클립·글씨가 없는 안쪽만 쓴다
+    const sm = document.createElement('canvas'), s = Math.min(1, 256 / Math.max(ed.bmp.width, ed.bmp.height)); sm.width = Math.round(ed.bmp.width * s); sm.height = Math.round(ed.bmp.height * s);
+    const sx = sm.getContext('2d'); sx.drawImage(ed.bmp, 0, 0, sm.width, sm.height); const ac = ed.pre.sheet ? C.autoCrop(sx.getImageData(0, 0, sm.width, sm.height).data, sm.width, sm.height) : { x: 0, y: 0, w: 1, h: 1, found: false };
+    const inn = ed.src === 'bj' && ed.imgKey === ed.pre.img ? ed.pre.inner : [0.05, 0.05, 0.95, 0.95];
+    ed.crop = ac.found ? { x: ac.x + ac.w * inn[0], y: ac.y + ac.h * inn[1], w: ac.w * (inn[2] - inn[0]), h: ac.h * (inn[3] - inn[1]) } : ed.src === 'bj' && !ed.pre.sheet ? { x: 0, y: 0, w: 1, h: 1 } : { x: 0.2, y: 0.2, w: 0.6, h: 0.6 };
+    if (ed.mode === 'cont' && ed.src === 'bj' && ac.found && ed.pre.sheetW) ed.realW = Math.round(ed.pre.sheetW * (inn[2] - inn[0]));
+    if (ed.mode !== 'cont' && ed.unit.fromAspect) { const a = (ed.crop.h * ed.bmp.height) / (ed.crop.w * ed.bmp.width); ed.unit.l = Math.round(ed.unit.w * Math.max(a, 1 / a)); }
+    if (!ed.realW) ed.realW = 300;
+    edTip(ac.found ? '샘플을 찾아 잘랐습니다. 사각형을 끌어 자재만 담기도록 맞추세요.' : '사각형을 끌어 자재만 담기도록 맞추세요.');
+  }
+  edRect(); edFields(); edPreview();
+}
+function edRect() { const r = $('.ed-rect'), cv = $('.ed-cv'); if (!r || !ed.crop) return; Object.assign(r.style, { left: `${cv.offsetLeft + ed.crop.x * cv.width}px`, top: `${cv.offsetTop + ed.crop.y * cv.height}px`, width: `${ed.crop.w * cv.width}px`, height: `${ed.crop.h * cv.height}px`, display: 'block' }); }
+function edFields() {
+  const f = $('.ed-f'); if (!f || !ed) return; const u = ed.unit;
+  f.innerHTML = `<label class="full">이름<input data-s3c="name" value="${esc(ed.name)}"></label>
+    <label>배치 방식<select data-s3c="mode"><option value="cont" ${ed.mode === 'cont' ? 'selected' : ''}>연속 무늬(벽지·필름·장판)</option><option value="plank" ${ed.mode === 'plank' ? 'selected' : ''}>판재(마루)</option><option value="tile" ${ed.mode === 'tile' ? 'selected' : ''}>타일·스톤</option></select></label>
+    <label>쓰는 곳<select data-s3c="use">${[['floor', '바닥'], ['wall', '벽'], ['any', '어디든(가구·문 포함)']].map(([k, l]) => `<option value="${k}" ${ed.use === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${ed.mode === 'cont' ? `<label class="full">자른 영역의 실제 가로(mm)<input type="number" inputmode="numeric" data-s3c="realW" value="${Math.round(ed.realW)}"><small class="muted">샘플창고 샘플 시트는 A4(가로 210mm) 크기로 보고 계산했습니다. 실물을 받았다면 자로 재서 고치세요.</small></label>`
+    : `<label>${ed.mode === 'plank' ? '판재' : '타일'} 한 장 가로(mm)<input type="number" inputmode="numeric" data-s3c="uw" value="${u.w}"></label><label>세로(mm)<input type="number" inputmode="numeric" data-s3c="ul" value="${u.l}"></label>
+      <small class="muted full">사각형 안에 ${ed.mode === 'plank' ? '판재 한 장 전체' : '타일 한 장'}가 꼭 맞게 들어가야 합니다. 샘플창고 「사진 1」에 적힌 치수를 확인하세요.</small>`}
+    <label class="full">광택 <small class="muted">무광 ↔ 유광</small><input type="range" min="0" max="100" value="${Math.round(ed.gloss * 100)}" data-s3c="gloss"></label>
+    <label class="full">요철(질감 깊이)<input type="range" min="0" max="100" value="${Math.round(ed.bump * 100)}" data-s3c="bump"></label>
+    ${ed.mode === 'cont' ? `<label class="full">펄(은은한 반짝임)<input type="range" min="0" max="100" value="${Math.round((ed.pearl || 0) * 100)}" data-s3c="pearl"></label>` : ''}
+    ${ed.target ? '' : `<label class="full">밝기<input type="range" min="70" max="130" value="${Math.round(ed.bright * 100)}" data-s3c="bright"></label>`}`;
+}
+function edCal() {
+  const el = $('.ed-cal'); if (!el || !ed) return; const c = ed.cal;
+  el.innerHTML = `<h3>실물 보정 ${ed.target ? '<i class="tag pos">적용됨</i>' : ''}</h3><p class="muted">받은 샘플 옆에 흰 A4 종이를 두고, 낮의 창가에서 그늘 없이 위에서 찍어 올리세요. 종이를 기준으로 조명 색과 밝기를 상쇄해 샘플의 실제 색을 잽니다.</p>
+    <label class="btn">실물 사진 올리기<input type="file" accept="image/*" data-s3f="cal" hidden></label>
+    ${c ? `<div class="sim-cal"><canvas class="cal-cv"></canvas><small class="muted">${c.step === 'white' ? '① 사진에서 <b>흰 종이</b>를 누르세요' : c.step === 'sample' ? '② 이제 <b>샘플</b> 위를 누르세요' : '다시 누르면 처음부터 고릅니다'}</small></div>` : ''}
+    ${ed.target ? `<div class="sim-sw"><span><i style="background:${hex(ed.target)}"></i>실물 색</span><button class="btn small ghost" data-s3="calOff">보정 해제</button>${c && c.step === 'done' ? '<button class="btn small" data-s3="calUse">이 사진의 무늬로 만들기</button>' : ''}</div>` : ''}`;
+  if (c) { const cv = el.querySelector('.cal-cv'), W = el.clientWidth - 24 || 300, k = Math.min(W / c.bmp.width, 360 / c.bmp.height); cv.width = Math.round(c.bmp.width * k); cv.height = Math.round(c.bmp.height * k); const g = cv.getContext('2d'); g.drawImage(c.bmp, 0, 0, cv.width, cv.height);
+    [['white', '#2f74d0'], ['sample', '#e5484d']].forEach(([k2, col]) => { if (c[k2]) { g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(c[k2].x * cv.width, c[k2].y * cv.height, c.r * cv.width, 0, 7); g.stroke(); } }); }
+}
+const hex = (lin) => '#' + lin.map((v) => Math.round(C.l2s(v) * 255).toString(16).padStart(2, '0')).join('');
+function avgLin(bmp, nx, ny, nr) { // 사진의 한 점 둘레 평균 색(선형)
+  const s = Math.max(4, Math.round(nr * bmp.width)), cv = document.createElement('canvas'); cv.width = cv.height = 2 * s; const g = cv.getContext('2d'); g.drawImage(bmp, nx * bmp.width - s, ny * bmp.height - s, 2 * s, 2 * s, 0, 0, 2 * s, 2 * s);
+  const d = g.getImageData(0, 0, 2 * s, 2 * s).data, m = [0, 0, 0]; let n = 0; for (let y = 0; y < 2 * s; y++) for (let x = 0; x < 2 * s; x++) { if ((x - s) ** 2 + (y - s) ** 2 > s * s) continue; const i = (y * 2 * s + x) * 4; m[0] += C.S2L[d[i]]; m[1] += C.S2L[d[i + 1]]; m[2] += C.S2L[d[i + 2]]; n++; }
+  return m.map((v) => v / Math.max(1, n)); }
+// 자른 영역 → 처리용 RGBA. scale: 1 저장용, 0.5 미리보기
+function edSource(scale) {
+  const b = ed.bmp, c = ed.crop, sx = c.x * b.width, sy = c.y * b.height, sw = c.w * b.width, sh = c.h * b.height; let ow, oh, rot = false, cols = 1, rows = 1;
+  if (ed.mode === 'cont') { const k = Math.min(1, (1024 * scale) / Math.max(sw, sh)); ow = Math.max(8, Math.round(sw * k)); oh = Math.max(8, Math.round(sh * k)); }
+  else { rot = sw > sh && ed.mode === 'plank'; cols = ed.mode === 'plank' ? 4 : 2; rows = ed.mode === 'plank' ? 1 : 2; const u = ed.unit, k = Math.min((1024 * scale) / (cols * u.w), ((ed.mode === 'plank' ? 2048 : 1024) * scale) / (rows * u.l)); ow = Math.max(4, Math.round(u.w * k)); oh = Math.max(4, Math.round(u.l * k)); }
+  const cv = document.createElement('canvas'); cv.width = ow; cv.height = oh; const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
+  if (rot) { g.translate(ow, 0); g.rotate(Math.PI / 2); g.drawImage(b, sx, sy, sw, sh, 0, 0, oh, ow); } else g.drawImage(b, sx, sy, sw, sh, 0, 0, ow, oh);
+  const pxPerMm = ed.mode === 'cont' ? ow / Math.max(1, ed.realW) : ow / ed.unit.w;
+  return { rgba: g.getImageData(0, 0, ow, oh).data, w: ow, h: oh, cols, rows, groovePx: Math.max(1, (ed.mode === 'plank' ? 1.6 : 2.2) * pxPerMm) };
+}
+function edParams(src) { return { mode: ed.mode, gloss: ed.gloss, bump: ed.bump, pearl: ed.pearl, target: ed.target, bright: ed.bright, cols: src.cols, rows: src.rows, groovePx: src.groovePx, seed: 7 }; }
+function tileMm() { if (ed.mode === 'cont') { const a = (ed.crop.h * ed.bmp.height) / (ed.crop.w * ed.bmp.width); return [ed.realW, ed.realW * a]; } return ed.mode === 'plank' ? [ed.unit.w * 4, ed.unit.l] : [ed.unit.w * 2, ed.unit.l * 2]; }
+function toCanvas(px, w, h) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0); return cv; }
+const toBlob = (cv, q) => new Promise((r) => cv.toBlob(r, 'image/jpeg', q || 0.9));
+// 미리보기: 같은 지도를 작은 패널에 입히고 빛을 돌린다
+function edPreviewInit() {
+  const cv = host.querySelector('.ed-pv canvas'); if (!cv) return; const w = cv.parentElement.clientWidth || 320, h = 190;
+  const r = new T.WebGLRenderer({ canvas: cv, antialias: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.setSize(w, h); r.toneMapping = T.NeutralToneMapping; r.outputColorSpace = T.SRGBColorSpace;
+  const sc = new T.Scene(); sc.background = new T.Color('#e9e7e3'); const pm = new T.PMREMGenerator(r); sc.environment = pm.fromScene(new T.RoomEnvironment(), 0.04).texture; sc.environmentIntensity = 0.35;
+  const cm = new T.PerspectiveCamera(35, w / h, 0.01, 10); cm.position.set(0, 0.42, 0.62); cm.lookAt(0, 0, 0);
+  const mat = new T.MeshPhysicalMaterial({ color: 0xcccccc, roughness: 0.6 }), pl = new T.Mesh(new T.PlaneGeometry(0.6, 0.6), mat); pl.rotation.x = -Math.PI / 2; sc.add(pl);
+  const L = new T.PointLight(0xffffff, 1.4, 0, 1.2); sc.add(L); sc.add(new T.AmbientLight(0xffffff, 0.25));
+  ed.pr = { R: r, sc, cm, mat, L, t0: performance.now() };
+  const loop = () => { if (!ed || !ed.pr) return; const t = (performance.now() - ed.pr.t0) / 1000; L.position.set(Math.cos(t * 0.8) * 0.5, 0.18, Math.sin(t * 0.8) * 0.5); r.render(sc, cm); ed.raf = requestAnimationFrame(loop); }; loop();
+}
+let pvTimer = 0;
+function edPreview() { clearTimeout(pvTimer); pvTimer = setTimeout(() => { if (!ed || !ed.bmp || !ed.pr) return; const s = edSource(0.5), mp = C.buildMaps(s.rgba, s.w, s.h, edParams(s)), tm = tileMm();
+  const mk = (px, srgb) => { const t = new T.CanvasTexture(toCanvas(px, mp.w, mp.h)); t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(0.6 / (tm[0] * MM), 0.6 / (tm[1] * MM)); t.anisotropy = 8; return t; };
+  const mat = ed.pr.mat; ['map', 'normalMap', 'roughnessMap'].forEach((k) => mat[k] && mat[k].dispose()); mat.map = mk(mp.base, true); mat.normalMap = mk(mp.normal, false); mat.roughnessMap = mk(mp.rough, false); mat.roughness = 1; mat.color.set('#ffffff');
+  mat.sheen = ed.mode === 'cont' && ed.pearl ? 0.25 + 0.6 * ed.pearl : 0; mat.sheenColor = new T.Color('#ffffff'); mat.sheenRoughness = 0.3; mat.needsUpdate = true; }, 250); }
+async function edSave() {
+  if (!ed || !ed.bmp) return ctx.toast('먼저 사진을 고르세요');
+  const btn = host.querySelector('[data-s3="save"]'); btn.disabled = true; btn.textContent = '만드는 중…';
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const s = edSource(1), mp = C.buildMaps(s.rgba, s.w, s.h, edParams(s)), id = (ed.m && ed.m.id) || ctx.uid(), put = async (cv, q) => { const b = await toBlob(cv, q), pid = ctx.uid(); await ctx.PH.put(pid, b); await ctx.PH.up(pid, b); return pid; };
+    const maps = { base: await put(toCanvas(mp.base, mp.w, mp.h), 0.9), normal: await put(toCanvas(mp.normal, mp.w, mp.h), 0.92), rough: await put(toCanvas(mp.rough, mp.w, mp.h), 0.9) };
+    let srcPhoto = ed.m && ed.m.srcPhoto;
+    if (!srcPhoto || ed.blobChanged) { const k = Math.min(1, 2048 / Math.max(ed.bmp.width, ed.bmp.height)), cv = document.createElement('canvas'); cv.width = Math.round(ed.bmp.width * k); cv.height = Math.round(ed.bmp.height * k); cv.getContext('2d').drawImage(ed.bmp, 0, 0, cv.width, cv.height); srcPhoto = await put(cv, 0.88); }
+    const old = ed.m ? [ed.m.maps.base, ed.m.maps.normal, ed.m.maps.rough].concat(ed.m.srcPhoto !== srcPhoto ? [ed.m.srcPhoto] : []) : [];
+    const it = ed.it, rec = { id, name: (ed.name || (it && it.name) || '내 자재').slice(0, 40), brand: it ? it.brand : '', model: it ? it.model : '', type: it ? it.type : 0, src: ed.src, imgKey: ed.imgKey || '', bj: it ? { id: it.id, type: it.type, brand: it.brand, name: it.name, model: it.model, mainCategory: it.mainCategory, subCategory: it.subCategory, texture: it.texture, hasPearl: it.hasPearl, [ed.imgKey]: it[ed.imgKey] } : null,
+      srcPhoto, crop: ed.crop, mode: ed.mode, realW: ed.realW, unit: ed.unit, gloss: ed.gloss, bump: ed.bump, pearl: ed.mode === 'cont' ? ed.pearl || 0 : 0, bright: ed.bright, target: ed.target || null, use: ed.use,
+      maps, tile: tileMm(), swatch: hex(mp.mean), rough0: mp.rough0, by: ctx.ME(), at: Date.now() };
+    if (it) IMG_KEYS.forEach(([k]) => { if (it[k]) rec.bj[k] = it[k]; });
+    commit((x) => { x.mats[id] = rec; }); old.forEach(delPhoto);
+    ctx.toast(`「${rec.name}」을 자재 보관함에 담았습니다`); ACT2.close(); ui.tab = 'surf'; shell(); attachCanvas(); panel();
+  } catch (e) { console.error(e); ctx.toast('자재를 만들지 못했습니다'); btn.disabled = false; btn.textContent = '자재 보관함에 담기'; }
+}
+const ACT3 = {
+  img: (d) => edPickImg(d.k), save: () => edSave(),
+  calOff: () => { ed.target = null; ed.cal = null; edCal(); edFields(); edPreview(); },
+  calUse: () => { const c = ed.cal; if (!c) return; ed.src = 'photo'; ed.bmp = c.bmp; ed.blob = c.blob; ed.blobChanged = true; ed.crop = { x: Math.max(0, c.sample.x - 0.15), y: Math.max(0, c.sample.y - 0.15), w: 0.3, h: 0.3 }; ed.pre = Object.assign({}, ed.pre, { sheet: false });
+    edLoad(c.blob, true).then(() => edTip('사각형을 샘플 위에 맞추고, 자른 영역의 실제 가로(mm)를 자로 재서 넣으세요.')); },
+};
+// 자르기 사각형 끌기
+function cropPointer(e) {
+  const r = e.target.closest('.ed-rect'); if (!r || !ed || !ed.crop) return; e.preventDefault(); const cv = $('.ed-cv'), h = e.target.classList.contains('h') ? (e.target.classList.contains('tl') ? 'tl' : 'br') : 'move', s = Object.assign({}, ed.crop), x0 = e.clientX, y0 = e.clientY;
+  r.setPointerCapture(e.pointerId);
+  const mv = (ev) => { const dx = (ev.clientX - x0) / cv.width, dy = (ev.clientY - y0) / cv.height, c = ed.crop;
+    if (h === 'move') { c.x = Math.min(1 - s.w, Math.max(0, s.x + dx)); c.y = Math.min(1 - s.h, Math.max(0, s.y + dy)); }
+    else if (h === 'br') { c.w = Math.min(1 - s.x, Math.max(0.03, s.w + dx)); c.h = Math.min(1 - s.y, Math.max(0.03, s.h + dy)); }
+    else { const nx = Math.min(s.x + s.w - 0.03, Math.max(0, s.x + dx)), ny = Math.min(s.y + s.h - 0.03, Math.max(0, s.y + dy)); c.w = s.w + s.x - nx; c.h = s.h + s.y - ny; c.x = nx; c.y = ny; }
+    edRect(); };
+  const up = () => { r.removeEventListener('pointermove', mv); r.removeEventListener('pointerup', up); r.removeEventListener('pointercancel', up);
+    if (ed.mode !== 'cont' && ed.unit.fromAspect) { const a = (ed.crop.h * ed.bmp.height) / (ed.crop.w * ed.bmp.width); ed.unit.l = Math.round(ed.unit.w * Math.max(a, 1 / a)); edFields(); } edPreview(); };
+  r.addEventListener('pointermove', mv); r.addEventListener('pointerup', up); r.addEventListener('pointercancel', up);
+}
+function calTap(e) {
+  const cv = e.target.closest('.cal-cv'); if (!cv || !ed || !ed.cal) return; const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height, c = ed.cal;
+  if (c.step === 'white') { c.white = { x, y }; c.step = 'sample'; }
+  else if (c.step === 'sample') { c.sample = { x, y }; c.step = 'done'; ed.target = C.calibTarget(avgLin(c.bmp, x, y, c.r), avgLin(c.bmp, c.white.x, c.white.y, c.r)); }
+  else { c.white = { x, y }; c.sample = null; c.step = 'sample'; ed.target = null; }
+  edCal(); edFields(); edPreview();
+}
+
+// ── 연결 ──
+function onClick(e) {
+  const a = e.target.closest('[data-s]'); if (a && host.contains(a) && ACT[a.dataset.s]) { e.preventDefault(); return ACT[a.dataset.s](a.dataset, a); }
+  const b = e.target.closest('[data-s2]'); if (b && ACT2[b.dataset.s2]) return ACT2[b.dataset.s2](b.dataset, b);
+  const c = e.target.closest('[data-s3]'); if (c && ACT3[c.dataset.s3]) return ACT3[c.dataset.s3](c.dataset, c);
+  if (e.target.closest('.cal-cv')) calTap(e);
+}
+function onChange(e) {
+  const a = e.target.closest('[data-sc]'); if (a && CHG[a.dataset.sc]) return CHG[a.dataset.sc](a.dataset, a);
+  const f = e.target.closest('[data-s3f]'); if (f && f.files[0] && ed) { const file = f.files[0]; f.value = '';
+    if (f.dataset.s3f === 'own') { ed.src = 'photo'; ed.imgKey = ''; ed.blobChanged = true; ed.pre = Object.assign({}, ed.pre, { sheet: false }); host.querySelectorAll('[data-s3="img"]').forEach((x) => x.classList.remove('on')); edLoad(file, false); }
+    else createImageBitmap(file).then((bmp) => { ed.cal = { bmp, blob: file, step: 'white', r: 0.025 }; edCal(); }).catch(() => ctx.toast('사진을 읽을 수 없습니다')); return; }
+  const g = e.target.closest('[data-s3c]'); if (g && ed) edSet(g);
+}
+function edSet(g) {
+  const k = g.dataset.s3c, v = g.value;
+  if (k === 'name') ed.name = v; else if (k === 'use') ed.use = v;
+  else if (k === 'mode') { ed.mode = v; if (v !== 'cont' && !ed.unit.w) ed.unit = { w: 600, l: 600 }; edFields(); }
+  else if (k === 'realW') ed.realW = Math.max(10, +v || 10);
+  else if (k === 'uw') { ed.unit.w = Math.max(10, +v || 10); ed.unit.fromAspect = false; } else if (k === 'ul') { ed.unit.l = Math.max(10, +v || 10); ed.unit.fromAspect = false; }
+  else if (['gloss', 'bump', 'pearl'].includes(k)) ed[k] = +v / 100; else if (k === 'bright') ed.bright = +v / 100;
+  edPreview();
+}
+function onInput(e) {
+  const a = e.target.closest('[data-si]'); if (a && a.dataset.si === 'time') { ui.time = +a.value; const l = a.closest('label'); if (l) l.firstChild.textContent = `햇빛 ${ui.time}시`; placeSun(); if (pt && ptOn) pt.updateLights(); invalidate(); return; }
+  const b = e.target.closest('[data-s2i]'); if (b) { bj.q = b.value; bj.page = 1; clearTimeout(onInput.t); onInput.t = setTimeout(renderGrid, 200); return; }
+  const g = e.target.closest('input[type=range][data-s3c]'); if (g && ed) edSet(g);
+}
+function onSubmit(e) { const f = e.target.closest('[data-sf]'); if (!f || !host.contains(f)) return; e.preventDefault(); FORM[f.dataset.sf](Object.fromEntries(new FormData(f))); }
+function attachCanvas() { const v = $('.sim-view'); if (v && R.domElement.parentElement !== v) v.prepend(R.domElement); resize(); }
+function resize() { const v = $('.sim-view'); if (!v || !R) return; const w = v.clientWidth, h = v.clientHeight; R.setSize(w, h, false); R.domElement.style.width = w + 'px'; R.domElement.style.height = h + 'px'; camP.aspect = w / Math.max(1, h); camP.updateProjectionMatrix(); fitOrtho(); invalidate(); }
+
+function init() {
+  R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.NeutralToneMapping; R.toneMappingExposure = 1; R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
+  R.domElement.className = 'sim-cv';
+  scene = new T.Scene(); scene.background = new T.Color('#dfe6ec'); const pm = new T.PMREMGenerator(R); pmremEnv = pm.fromScene(new T.RoomEnvironment(), 0.04).texture; scene.environment = pmremEnv; scene.environmentIntensity = 0.45;
+  hemi = new T.HemisphereLight(0xffffff, 0xd9d1c6, 0.55); scene.add(hemi);
+  sun = new T.DirectionalLight(0xfff4e5, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 50 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
+  ground = new T.Mesh(new T.PlaneGeometry(60, 60), M.ground()); ground.rotation.x = -Math.PI / 2; ground.position.set(5.35, -0.02, 4.2); ground.receiveShadow = true; scene.add(ground);
+  camP = new T.PerspectiveCamera(45, 1, 0.05, 200); camO = new T.OrthographicCamera(-6, 6, 5, -5, 0.1, 100);
+  R.domElement.addEventListener('pointerdown', onDown, { capture: true }); R.domElement.addEventListener('pointermove', onMove); R.domElement.addEventListener('pointerup', onUp); R.domElement.addEventListener('pointercancel', onUp);
+  R.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ctx.toast('3D 화면을 다시 그리는 중입니다'); });
+  host.addEventListener('click', onClick); host.addEventListener('change', onChange); host.addEventListener('input', onInput); host.addEventListener('submit', onSubmit); host.addEventListener('pointerdown', cropPointer);
+  ro = new ResizeObserver(() => resize()); ro.observe(host);
+}
+
+// app.js에서 부르는 함수
+export function show(el, c) {
+  ctx = c; if (host === el && !host.hidden && R) return update();
+  if (host !== el) { host = el; init(); }
+  host.hidden = false; shell(); attachCanvas(); if (!controls) setMode(ui.mode); else rebuild(true); panel(); invalidate();
+}
+export function hide() { if (!host) return; if (ptOn) stopPT(); host.hidden = true; ACT2.close(); }
+export function update() { // 다른 기기에서 바뀐 내용 반영. 입력 중인 칸이 있으면 패널은 그대로 둔다.
+  if (!host || host.hidden || !R) return; rebuild(); const f = document.activeElement; if (!(f && /INPUT|SELECT|TEXTAREA/.test(f.tagName) && f.closest('.sim-panel'))) panel(); }

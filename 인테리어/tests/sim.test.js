@@ -1,0 +1,113 @@
+// 실행: node tests/sim.test.js
+const assert = require('assert');
+const C = require('../js/sim-core.js');
+const D = require('../js/data.js');
+
+// ── 벽 ──
+const pieces = C.wallPieces(D.rooms, D.openings, 2300);
+assert(pieces.length > 20, '벽 덩어리 생성');
+pieces.forEach((p) => { assert(p.a1 > p.a0 && p.t > p.b, `빈 벽 없음 ${JSON.stringify(p)}`); assert(p.axis === 'h' || p.axis === 'v'); });
+// 개구부(open)에는 벽이 없다: 복도-거실 사이 y=4200, x 5300~7100
+assert(!pieces.some((p) => p.axis === 'h' && p.c === 4200 && p.a0 < 7000 && p.a1 > 5400), '복도-거실 사이는 트여 있다');
+// 문 자리에는 문 위 인방만 있다
+const door = D.openings.find((o) => o.id === 'o_bed2');
+const atDoor = pieces.filter((p) => p.axis === 'h' && p.c === 2700 && p.a0 >= door.a0 && p.a1 <= door.a1);
+assert(atDoor.length === 1 && atDoor[0].b === door.t && atDoor[0].t === 2300, '문 위에는 인방만 남는다');
+// 창 자리에는 창턱과 인방
+const win = D.openings.find((o) => o.id === 'o_bed3_win');
+const atWin = pieces.filter((p) => p.axis === 'v' && p.c === 10700 && p.a0 >= win.a0 && p.a1 <= win.a1).sort((a, b) => a.b - b.b);
+assert(atWin.length === 2 && atWin[0].t === win.b && atWin[1].b === win.t, '창 자리에는 창턱과 인방');
+// 벽 낮추기(잘라 보기)
+assert(C.wallPieces(D.rooms, D.openings, 2300, 1000).every((p) => p.t <= 1000), '잘라 보기 높이 적용');
+
+// 방 안쪽 들이기: 안방은 사방 75mm씩 줄어든다
+const bed1 = D.rooms.find((r) => r.id === 'r_bed1');
+assert.deepStrictEqual(C.inset(bed1.pts, 75), [[1475, 75], [5225, 75], [5225, 4125], [1475, 4125]]);
+// ㄱ자 거실: 들어간 모서리도 맞게
+const lv = C.inset(D.rooms.find((r) => r.id === 'r_living').pts, 75);
+assert.deepStrictEqual(lv[2], [7025, 6975], 'ㄱ자 안쪽 모서리 ' + JSON.stringify(lv));
+// 벽지 면: 안쪽을 향하고, 문 자리는 비운다
+const f2 = C.roomFaces(D.rooms.find((r) => r.id === 'r_bed2'), D.openings, 2300);
+f2.forEach((f) => { const mid = f.axis === 'h' ? [(f.a0 + f.a1) / 2 + f.n[0] * 100, f.c + f.n[1] * 100] : [f.c + f.n[0] * 100, (f.a0 + f.a1) / 2 + f.n[1] * 100]; assert(C.inPoly(mid[0], mid[1], D.rooms.find((r) => r.id === 'r_bed2').pts), '면의 법선은 방 안쪽'); });
+assert(f2.some((f) => f.axis === 'h' && f.c > 2600 && f.b === door.t), '침실2 문 위 벽지');
+assert(!f2.some((f) => f.axis === 'h' && f.c > 2600 && f.b === 0 && f.a0 < door.a1 - 1 && f.a1 > door.a0 + 1), '침실2 문 자리는 비어 있다');
+assert.strictEqual(C.roomAt(D.rooms, 3000, 2000).id, 'r_bed1');
+assert.strictEqual(C.roomAt(D.rooms, 8000, 7500).id, 'r_living', 'ㄱ자 거실 아래쪽(주방)');
+
+// ── 가구 ──
+const bed = { id: 'a', kind: 'bed', x: 3350, y: 1000, w: 1500, d: 2000, h: 950, rot: 0 };
+let cl = C.clearance(bed, pieces);
+assert.deepStrictEqual([cl.left, cl.right], [3350 - 750 - 1475, 5225 - (3350 + 750)], '침대에서 벽까지 거리 ' + JSON.stringify(cl));
+assert(C.collisions([bed], pieces).a, '침대가 위쪽 벽(y=0)에 박혀 있음');
+bed.y = 75 + 1000; assert(!C.collisions([bed], pieces).a, '벽에 딱 붙이면 겹치지 않음');
+cl = C.clearance(bed, pieces); assert.strictEqual(cl.up, 0);
+const tbl = { id: 'b', kind: 'table', x: 3350, y: 1900, w: 800, d: 600, h: 740, rot: 0 };
+assert.deepStrictEqual(C.collisions([bed, tbl], pieces).b, ['a'], '가구끼리 겹침');
+tbl.z = 960; assert(!C.collisions([bed, tbl], pieces).b, '높이가 다르면 겹치지 않음(벽걸이 등)');
+const rug = { id: 'c', kind: 'rug', x: 3350, y: 1900, w: 2000, d: 1400, h: 12 }; assert(!C.collisions([bed, rug], pieces).c, '러그는 겹쳐도 된다');
+// 회전: 90도 돌리면 가로·세로가 바뀐다
+const fp = C.bbox(C.footprint({ x: 0, y: 0, w: 1000, d: 400, rot: 90 })); assert(Math.abs(fp.x1 - fp.x0 - 400) < 1e-6 && Math.abs(fp.y1 - fp.y0 - 1000) < 1e-6);
+// 창턱 아래 낮은 가구는 창 앞에 둘 수 있고, 키 큰 가구는 창턱과 겹친다
+const low = { id: 'd', kind: 'drawer', x: 10700 - 75 - 225, y: 5500, w: 900, d: 450, h: 800, rot: 90 }; assert(!C.collisions([low], pieces).d, '창 아래 낮은 서랍장');
+low.h = 1200; assert(!C.collisions([low], pieces).d, '창 자리는 벽이 없다(창턱 높이 위)');
+low.x = 10700 - 75 - 225 + 100; assert(C.collisions([low], pieces).d, '벽에 박히면 겹침');
+Object.entries(C.KINDS).forEach(([k, v]) => { const ps = v.parts(v.w, v.d, v.h); assert(ps.length > 0, k); ps.forEach((p) => { if (p.s === 'box') assert(p.y - p.h / 2 >= -0.01 && p.y + p.h / 2 <= v.h + 0.01, `${k} 부품이 높이 안에 있다`); }); });
+
+// ── 자재 ──
+assert.strictEqual(C.numIn('그랜드본오크165'), 165); assert.strictEqual(C.numIn('무이네라이트_600스퀘어'), 600); assert.strictEqual(C.numIn('강165_데이라이트'), 165); assert.strictEqual(C.numIn('이모션블랑3'), 0);
+let pr = C.presetFor({ type: 4, mainCategory: '강마루', subCategory: '그랜드텍스쳐_165', name: '그랜드본오크165', texture: ['오크'], subImage1: 'x' });
+assert(pr.mode === 'plank' && pr.unit.w === 165 && pr.unit.l === 1220 && !pr.unit.fromAspect && pr.img === 'subImage1');
+pr = C.presetFor({ type: 4, mainCategory: '보드마루', subCategory: 'SB스톤 스퀘어', name: '무이네라이트_600스퀘어', texture: ['대리석'] });
+assert(pr.mode === 'tile' && pr.unit.w === 600 && pr.unit.l === 600 && !pr.unit.fromAspect);
+pr = C.presetFor({ type: 1, mainCategory: '실크', texture: ['페인트', '유펄'], mainVideoThumbnail: 'x' }); assert(pr.pearl > 0 && pr.mode === 'cont' && pr.img === 'mainVideoThumbnail');
+pr = C.presetFor({ type: 5, subCategory: '수퍼매트', subImage3: 'x' }); assert(pr.gloss < 0.1);
+
+// 결정적인 의사 난수 무늬
+const noise = (w, h, seed) => { let s = seed; const o = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { s = (s * 1103515245 + 12345) >>> 0; const v = 90 + (s >>> 24) % 80; o[i * 4] = v; o[i * 4 + 1] = v * 0.9; o[i * 4 + 2] = v * 0.7; o[i * 4 + 3] = 255; } return o; };
+// 이음매: 반복할 때 맞닿는 가장자리의 차이가 내부 이웃 픽셀 차이 수준이어야 한다
+const W = 64, Hh = 48, src = noise(W, Hh, 3);
+const tl = C.makeTileable(C.fromRGBA(src, W, Hh), 0.2);
+const px = (im, x, y) => im.d[(y * im.w + x) * 3];
+let edge = 0, inner = 0; for (let y = 0; y < Hh; y++) { edge += Math.abs(px(tl, W - 1, y) - px(tl, 0, y)); inner += Math.abs(px(tl, 10, y) - px(tl, 11, y)); }
+assert(edge <= inner * 1.3, `가로 이음매 ${edge.toFixed(3)} vs 내부 ${inner.toFixed(3)}`);
+// 가장 밝기 차이가 큰 원본 가장자리(그대로 반복하면 생기는 단차)보다 작아야 한다
+const raw = C.fromRGBA(src, W, Hh); let rawEdge = 0; for (let y = 0; y < Hh; y++) rawEdge += Math.abs(px(raw, W - 1, y) - px(raw, 0, y));
+// 분산 보존: 섞은 뒤에도 대비가 크게 줄지 않는다
+const sd = (im) => { const m = C.meanLin(im)[0]; let v = 0; for (let i = 0; i < im.w * im.h; i++) v += (im.d[i * 3] - m) ** 2; return Math.sqrt(v / (im.w * im.h)); };
+assert(sd(tl) > sd(raw) * 0.85, `대비 유지 ${sd(tl)} / ${sd(raw)}`);
+assert(Math.abs(C.meanLin(tl)[0] - C.meanLin(raw)[0]) < 0.01, '평균 색 유지');
+
+// 조명 얼룩 제거: 왼쪽이 어둡고 오른쪽이 밝은 사진 → 평평해진다
+const grad = new Uint8ClampedArray(80 * 40 * 4); for (let y = 0; y < 40; y++) for (let x = 0; x < 80; x++) { const v = 60 + x * 2, i = (y * 80 + x) * 4; grad[i] = grad[i + 1] = grad[i + 2] = v; grad[i + 3] = 255; }
+const dl = C.delight(C.fromRGBA(grad, 80, 40), 0.18); assert(px(dl, 70, 20) / px(dl, 10, 20) < 1.6, '밝기 흐름 완화 ' + (px(dl, 70, 20) / px(dl, 10, 20)).toFixed(2));
+
+// 판재 배치: 세로로 이어 붙여도 맞고, 홈이 있다
+const plank = C.fromRGBA(noise(16, 100, 9), 16, 100);
+const L = C.layUnits(plank, { cols: 4, rows: 1, stagger: 'rand', groove: 2, seed: 5 });
+assert(L.img.w === 64 && L.img.h === 100);
+assert(L.groove[0 * 64 + 0] < -0.5 && L.groove[50 * 64 + 8] === 0, '판재 테두리에 홈');
+// 열마다 이음매 위치가 다르다
+const joints = [0, 1, 2, 3].map((c) => [...Array(100).keys()].filter((y) => L.groove[y * 64 + c * 16 + 8] < -0.5));
+assert(new Set(joints.map((j) => j.join())).size >= 3, '엇갈려 깔기 ' + JSON.stringify(joints));
+// 평평한 높이 → 노멀은 위(0.5, 0.5, 1)
+const nm = C.normalMap(new Float32Array(16), 4, 4, 3); assert(Math.abs(nm[0] - 127.5) <= 1 && Math.abs(nm[1] - 127.5) <= 1 && nm[2] === 255);
+// 광택 → 거칠기
+assert(C.glossToRough(0) > 0.85 && C.glossToRough(1) < 0.1);
+const maps = C.buildMaps(noise(32, 32, 1), 32, 32, { mode: 'cont', gloss: 0.5, bump: 0.5 }); assert(maps.base.length === 32 * 32 * 4 && maps.normal.length === maps.base.length && maps.rough.length === maps.base.length);
+const pm = C.buildMaps(noise(20, 120, 2), 20, 120, { mode: 'plank', gloss: 0.4, bump: 0.3 }); assert(pm.w === 80 && pm.h === 120);
+// 실물 보정: 흰 종이가 노랗게 찍혀도(조명색) 샘플의 원래 색을 되찾는다
+const white = [0.8, 0.7, 0.5], sample = [0.4, 0.35, 0.25]; const tg = C.calibTarget(sample, white);
+assert(tg.every((v) => Math.abs(v - 0.5 * C.PAPER) < 1e-9), '조명색 상쇄');
+const g = C.gainFor([0.2, 0.2, 0.2], tg); assert(Math.abs(g[0] - 0.5 * C.PAPER / 0.2) < 1e-9);
+
+// 자동 자르기: 밝은 배경 위 어두운 판재 + 가는 치수선
+const AW = 120, AH = 160, a = new Uint8ClampedArray(AW * AH * 4).fill(235);
+for (let y = 20; y < 140; y++) for (let x = 40; x < 60; x++) { const i = (y * AW + x) * 4; a[i] = 170; a[i + 1] = 130; a[i + 2] = 90; }
+for (let y = 20; y < 140; y++) { const i = (y * AW + 70) * 4; a[i] = a[i + 1] = a[i + 2] = 60; } // 치수선
+const ac = C.autoCrop(a, AW, AH);
+assert(ac.found && Math.abs(ac.x * AW - 40) < 3.5 && Math.abs((ac.x + ac.w) * AW - 60) < 3.5 && Math.abs(ac.y * AH - 20) < 4 && (ac.x + ac.w) * AW < 66, '판재만 잡히고 치수선은 빠진다 ' + JSON.stringify(ac));
+// 배경과 색이 거의 같은 시트(크림색 종이 on 밝은 회색)도 곧은 가장자리로 찾는다
+const sh = new Uint8ClampedArray(AW * AH * 4); for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) { const i = (y * AW + x) * 4, inS = x >= 25 && x < 95 && y >= 30 && y < 130, v = inS ? 228 + ((x * 7 + y * 13) % 5) : 222 + Math.round(y / 40); sh[i] = v; sh[i + 1] = v; sh[i + 2] = inS ? v - 6 : v; sh[i + 3] = 255; }
+const sc = C.autoCrop(sh, AW, AH); assert(sc.found && Math.abs(sc.x * AW - 25) < 4 && Math.abs((sc.x + sc.w) * AW - 95) < 4 && Math.abs(sc.y * AH - 30) < 4 && Math.abs((sc.y + sc.h) * AH - 130) < 4, '연한 시트 ' + JSON.stringify(sc));
+
+console.log('sim-core: 모든 테스트 통과');

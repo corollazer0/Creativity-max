@@ -40,7 +40,7 @@
 
   // ── 상태 ──
   const fresh = () => ({ v: 1, created: todayStr(), lastExport: '', introDone: false, planStart: todayStr() < '2027-01-11' ? todayStr() : '2027-01-11', buildStart: '2027-01-11', deadline: '2027-02-04', moveDate: '2027-02-05',
-    satWork: true, sunWork: false, budgetCap: 0, contract: 0, decisions: {}, tasks: {}, materials: {}, checks: {}, vendors: [], payments: [], logs: [], customTasks: [], members: [] });
+    satWork: true, sunWork: false, budgetCap: 0, contract: 0, decisions: {}, tasks: {}, materials: {}, checks: {}, vendors: [], payments: [], logs: [], customTasks: [], members: [], sim: { items: [], surf: {}, mats: {} } });
   let mem = null, storageOk = true, shared = false;
   function load() {
     try { const raw = localStorage.getItem(KEY); if (raw) return Object.assign(fresh(), JSON.parse(raw)); } catch (e) { storageOk = false; }
@@ -97,7 +97,7 @@
   const changes = () => state.logs.filter((l) => l.type === 'change').reduce((a, l) => a + (+l.amount || 0), 0);
   const qLines = () => B.lines.filter((l) => l.id !== 'fee');
   const vTotal = (v) => { const it = Object.values(v.items || {}).reduce((a, x) => a + (+x || 0), 0); return it || v.quote || 0; };
-  const photoIds = () => [...Object.values(state.tasks).flatMap((u) => u.photos || []), ...state.logs.flatMap((l) => l.photos || [])];
+  const photoIds = () => [...Object.values(state.tasks).flatMap((u) => u.photos || []), ...state.logs.flatMap((l) => l.photos || []), ...Object.values((state.sim || {}).mats || {}).flatMap((m) => [m.maps && m.maps.base, m.maps && m.maps.normal, m.maps && m.maps.rough, m.srcPhoto]).filter(Boolean)];
   const photoStrip = (ids, kind, id) => `<div class="phs">${(ids || []).map((p) => `<button class="ph" data-a="photo" data-p="${p}" data-kind="${kind}" data-id="${id}" aria-label="사진 크게 보기"><img data-ph="${p}" alt=""></button>`).join('')}${shared ? '' : `<label class="ph add">사진 추가<input type="file" accept="image/*" multiple hidden data-c="photo" data-kind="${kind}" data-id="${id}"></label>`}</div>`;
   function surveyRecs() { // 우리집 진단 답변 → 결정 항목 추천
     const v = state.survey || {}, r = {}, age = v.year ? 2027 - v.year : 0;
@@ -499,7 +499,8 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     const cen = (p) => [p.reduce((a, q) => a + q[0], 0) / p.length * k, p.reduce((a, q) => a + q[1], 0) / p.length * k];
     const floorArea = D.rooms.filter((x) => !x.wet).reduce((a, x) => a + x.area, 0);
     return `<div class="card"><svg class="plan" viewBox="-8 -8 551 436">${D.rooms.map((x) => { const [cx, cy] = cen(x.pts); return `<g data-a="room" data-id="${x.id}" class="${ui.room === x.id ? 'sel' : ''} ${x.wet ? 'wet' : ''}"><polygon points="${x.pts.map((p) => p.map((v) => v * k).join(',')).join(' ')}"/><text x="${x.id === 'r_living' ? 200 : cx}" y="${cy}">${x.name}</text><text class="a" x="${x.id === 'r_living' ? 200 : cx}" y="${cy + 14}">${x.area}㎡</text></g>`; }).join('')}</svg>
-      <small class="muted">네이버 부동산 도면 치수 기준 근사치(가로 10.7m × 세로 8.4m). 실측 후 달라질 수 있습니다. 방을 누르면 관련 결정이 나옵니다.</small></div>
+      <small class="muted">네이버 부동산 도면 치수 기준 근사치(가로 10.7m × 세로 8.4m). 실측 후 달라질 수 있습니다. 방을 누르면 관련 결정이 나옵니다.</small>
+      <button class="btn wide" data-a="go" data-v="sim">3D로 보기 · 가구 배치 · 자재 입혀 보기</button></div>
       ${r ? `<div class="card"><h3>${r.name} · 약 ${r.area}㎡ (${(r.area / 3.3058).toFixed(1)}평)</h3><div class="list">${r.dec.map((id) => { const d = dec(id), o = optOf(d); return `<button class="row" data-a="openDec" data-id="${id}"><span class="row-main"><b>${esc(d.title)}</b><small>${esc(o.label)}</small></span>${confirmed(id) ? chip('결정됨', 'done') : chip('미정', 'todo')}</button>`; }).join('')}</div></div>` : ''}
       <div class="card"><h3>물량 가늠</h3><div class="tr"><span>바닥재 시공 면적(방·거실·복도)</span><em>약 ${floorArea.toFixed(0)}㎡ (${(floorArea / 3.3058).toFixed(0)}평)</em></div>
       <div class="tr"><span>도배 면적(벽+천장, 대략)</span><em>약 ${Math.round(floorArea * 3.3)}㎡</em></div><div class="tr"><span>욕실 타일(벽+바닥, 대략)</span><em>약 25㎡</em></div>
@@ -601,9 +602,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <div class="btns"><button class="btn primary" data-a="export">내보내기(백업)</button><label class="btn">가져오기<input type="file" accept=".json,application/json" data-c="import" hidden></label><button class="btn danger" data-a="reset">전체 초기화</button></div></div>`;
   }
 
-  const MORE = [['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
+  const MORE = [['sim', '3D 배치', '가구 배치, 자재 입혀 보기'], ['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
   const vMore = () => `<p class="hint">입력한 내용은 이 기기에 자동으로 저장됩니다.</p><div class="grid">${MORE.map(([v, l, s]) => `<button class="card tile" data-a="go" data-v="${v}"><b>${l}</b><small>${s}</small><span class="go">›</span></button>`).join('')}</div>`;
-  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
+  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], sim: ['3D 배치', () => ''], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
   const NAV = ['home', 'decide', 'schedule', 'budget', 'more'];
 
   // ── 렌더 ──
@@ -625,8 +626,21 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     document.querySelectorAll('img[data-ph]').forEach((im) => PH.url(im.dataset.ph).then((u) => { if (u) im.src = u; }).catch(() => {}));
     document.body.classList.toggle('modal', !!ui.sheet || !!ui.photo);
     if (ui.sheet && keep) $('#sheet .sheet-in').scrollTop = shTop;
+    simSync();
     const g2 = $('#gantt');
     if (g2) g2.scrollLeft = ui.scroll.gantt != null ? ui.scroll.gantt : Math.max(0, (Math.max(TODAY(), E.d2n(state.buildStart)) - +g2.dataset.min - 2) * +g2.dataset.dw);
+  }
+  // 3D 배치: 처음 열 때 three.js 묶음을 받는다. 화면(캔버스)은 #sim에 두고 다시 그리지 않는다.
+  let SIM = null, simOn = false;
+  const simCtx = { get state() { return state; }, commit: (fn) => mutate(fn), PH, NET, toast, uid, ME, get readonly() { return shared; } };
+  function simSync() {
+    const el = $('#sim'), want = ui.view === 'sim';
+    if (!want) { if (simOn && SIM) SIM.hide(); simOn = false; el.hidden = true; return; }
+    if (simOn) { if (SIM) SIM.update(); return; }
+    simOn = true;
+    if (!SIM) el.innerHTML = '<p class="empty">3D 화면을 준비하는 중입니다…</p>', el.hidden = false;
+    (SIM ? Promise.resolve(SIM) : import('./sim3d.js').then((m) => (SIM = m))).then((m) => { if (ui.view === 'sim') m.show(el, simCtx); })
+      .catch((e) => { console.error(e); simOn = false; el.hidden = false; el.innerHTML = '<p class="alert bad">이 브라우저에서는 3D 화면을 열 수 없습니다. 최신 크롬·사파리에서 열어 주세요.</p>'; });
   }
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (ui.view === 'schedule' && ui.sch === 'graph') render(true); }, 150); });
   const mutate = (fn, keep) => { fn(); save(); render(keep !== false); };
