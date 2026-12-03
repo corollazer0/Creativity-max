@@ -137,7 +137,10 @@ function setMode(mode) {
   else if (mode === 'orbit') { camP.fov = 45; camP.up.set(0, 1, 0); camP.position.set(5.35 + 2, 11.5, 4.2 + 10.5); controls.target.set(5.35, 0.4, 4.2); controls.maxPolarAngle = Math.PI * 0.48; controls.minDistance = 2; controls.maxDistance = 30; }
   else { // 방 가운데 눈높이에서, 가장 멀리 트인 쪽을 바라본다
     const r = ROOMS.find((x) => x.id === ui.walk) || ROOMS[0], c = center(r), cl = C.clearance({ x: c[0], y: c[1], w: 10, d: 10, h: 1500, rot: 0 }, C.wallPieces(ROOMS, OPEN, +S0().ceil || C.CEIL));
-    const dir = [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]].sort((a, b) => (cl[b[0]] ?? 99999) - (cl[a[0]] ?? 99999))[0];
+    // 창이 있는 방은 가장 큰 창 쪽을, 없으면 가장 멀리 트인 쪽을 본다
+    const win = OPEN.filter((o) => (o.kind === 'window' || o.kind === 'slide') && C.edges(r.pts).some(([p, q]) => (o.axis === 'h' ? p[1] === o.c && q[1] === o.c && Math.min(p[0], q[0]) <= o.a0 && Math.max(p[0], q[0]) >= o.a1 : p[0] === o.c && q[0] === o.c && Math.min(p[1], q[1]) <= o.a0 && Math.max(p[1], q[1]) >= o.a1))).sort((a, b) => (b.a1 - b.a0) - (a.a1 - a.a0))[0];
+    const dirs = [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]];
+    const dir = win ? dirs.find(([, dx, dy]) => (win.axis === 'v' ? dy === 0 && Math.sign(win.c - c[0]) === dx : dx === 0 && Math.sign(win.c - c[1]) === dy)) : dirs.sort((a, b) => (cl[b[0]] ?? 99999) - (cl[a[0]] ?? 99999))[0];
     const back = Math.min(0.6, ((cl[{ left: 'right', right: 'left', up: 'down', down: 'up' }[dir[0]]] ?? 600) * MM) * 0.5); // 뒤로 조금 물러서서 더 넓게
     camP.fov = 70; camP.up.set(0, 1, 0); camP.position.set(c[0] * MM - dir[1] * back, 1.45, c[1] * MM - dir[2] * back); controls.target.set(camP.position.x + dir[1] * 0.01, 1.45, camP.position.z + dir[2] * 0.01);
     controls.enableZoom = false; controls.enablePan = false; controls.rotateSpeed = -0.35; }

@@ -110,4 +110,11 @@ assert(ac.found && Math.abs(ac.x * AW - 40) < 3.5 && Math.abs((ac.x + ac.w) * AW
 const sh = new Uint8ClampedArray(AW * AH * 4); for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) { const i = (y * AW + x) * 4, inS = x >= 25 && x < 95 && y >= 30 && y < 130, v = inS ? 228 + ((x * 7 + y * 13) % 5) : 222 + Math.round(y / 40); sh[i] = v; sh[i + 1] = v; sh[i + 2] = inS ? v - 6 : v; sh[i + 3] = 255; }
 const sc = C.autoCrop(sh, AW, AH); assert(sc.found && Math.abs(sc.x * AW - 25) < 4 && Math.abs((sc.x + sc.w) * AW - 95) < 4 && Math.abs(sc.y * AH - 30) < 4 && Math.abs((sc.y + sc.h) * AH - 130) < 4, '연한 시트 ' + JSON.stringify(sc));
 
+// 도면 실내 합계가 건축물대장 전용면적과 맞는다 (발코니·창고 제외)
+const ar = (pts) => Math.abs(pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2e6;
+const innerArea = D.rooms.filter((r) => !['r_balc', 'r_store'].includes(r.id)).reduce((sum, r) => sum + ar(r.pts), 0);
+assert(Math.abs(innerArea / D.unit.exclusive - 1) < 0.03, `실내 ${innerArea}㎡ vs 전용 ${D.unit.exclusive}㎡`);
+// 모든 개구부는 실제 벽선 위에 있다
+const lines = C.wallLines(D.rooms); D.openings.forEach((o) => assert(lines.some((l) => l.axis === o.axis && l.c === o.c && l.iv.some(([s0, e0]) => o.a0 >= s0 && o.a1 <= e0)), `${o.id}가 벽선 위에 없음`));
+assert.strictEqual(D.openings.find((o) => o.id === 'o_bed2_win').c, 10700, '침실2 창은 현관 쪽 바깥벽');
 console.log('sim-core: 모든 테스트 통과');
