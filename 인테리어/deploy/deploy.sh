@@ -20,7 +20,8 @@ if command -v restorecon >/dev/null 2>&1; then sudo restorecon -R "$WEB_ROOT" ||
 
 # 함께 쓰기 서버: 실행 파일을 고정 경로에 두고, 서비스가 등록돼 있으면 다시 시작한다 (기록은 /var/lib/interior-pm 에 그대로 남는다)
 sudo install -D -m 644 "$SRC/deploy/server.js" /opt/interior-pm/server.js
-if systemctl list-unit-files 2>/dev/null | grep -q '^interior-pm.service'; then sudo systemctl restart interior-pm; fi
+# (grep -q로 파이프를 일찍 닫으면 pipefail 때문에 조건이 거짓이 되므로 systemctl cat으로 확인한다)
+if systemctl cat interior-pm.service >/dev/null 2>&1; then sudo systemctl restart interior-pm; echo '동기화 서버 재시작'; fi
 
 sudo nginx -t
 sudo systemctl reload nginx
