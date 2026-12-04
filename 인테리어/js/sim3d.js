@@ -818,3 +818,23 @@ export function show(el, c) {
 export function hide() { if (!host) return; if (ptOn) stopPT(); host.hidden = true; ACT2.close(); }
 export function update() { // 다른 기기에서 바뀐 내용 반영. 입력 중인 칸이 있으면 패널은 그대로 둔다.
   if (!host || host.hidden || !R) return; rebuild(); const f = document.activeElement; if (!(f && /INPUT|SELECT|TEXTAREA/.test(f.tagName) && f.closest('.sim-panel'))) panel(); }
+// 시안용 장면 찍기: 방마다 「방 안에서」 시점 n개를 고해상도로 찍어 JPEG로 돌려준다. 3D 화면을 연 적이 없어도 된다.
+// rooms: 방 id 목록, per: 방마다 장수. 결과 { 방id: [Blob] }. 끝나면 원래 화면 상태로 되돌린다.
+export async function capture(el, c, rooms, per, onStep) {
+  ctx = c; if (ptOn) stopPT();
+  if (!R) { host = el; init(); shell(); attachCanvas(); }
+  const prev = { mode: ui.mode, walk: ui.walk, vp: ui.vp, sel: ui.sel, hfov: ui.hfov }, pr = R.getPixelRatio(), W = 1440, H = 960;
+  ui.sel = null; ui.hfov = 80; setMode('walk'); rebuild(true);
+  await Promise.allSettled([...texCache.values()]); await new Promise((r) => setTimeout(r, 120)); // 자재 사진이 다 올라올 때까지
+  R.setPixelRatio(1); R.setSize(W, H, false); camP.aspect = W / H; walkFov();
+  const out = {}, items = S0().items || []; let k = 0;
+  try {
+    for (const id of rooms) {
+      const r = ROOMS.find((x) => x.id === id); if (!r) continue; ui.walk = id; out[id] = [];
+      // 4.5㎡보다 작은 공간은 안에 서면 벽·바닥만 보여서 옆 공간에서 들여다본 장면을 쓴다
+      const out2 = r.area < 4.5 ? C.outsideViews(r, OPEN, ROOMS, items) : [], vps = (out2.length ? out2 : C.viewpoints(r, OPEN, items)).slice(0, per); // 작은 공간은 들여다본 장면만
+      for (const v of vps) { anim = null; camP.position.set(v.x * MM, EYE, v.y * MM); lookAt(v.tx * MM, 1.0, v.ty * MM); placeLamp(); R.render(scene, camP); out[id].push(await new Promise((ok) => R.domElement.toBlob(ok, 'image/jpeg', 0.88))); if (onStep) onStep(++k); }
+    }
+  } finally { Object.assign(ui, prev); R.setPixelRatio(pr); setMode(prev.mode); resize(); }
+  return out;
+}

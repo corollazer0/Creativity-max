@@ -186,4 +186,12 @@ assert.strictEqual(D.openings.find((o) => o.id === 'o_bed2_win').c, 10700, '침�
 // 의자는 식탁 밑으로 들어가도 겹침이 아니다. 의자끼리는 겹침.
 { const P = C.wallPieces(D.rooms, D.openings, 2300), t = { id: 't', kind: 'table', x: 3000, y: 6000, w: 1400, d: 800, h: 740 }, c1 = { id: 'c1', kind: 'chair', x: 3000, y: 6500, w: 460, d: 500, h: 840 }, c2 = Object.assign({}, c1, { id: 'c2', x: 3200 });
   const b = C.collisions([t, c1, c2], P); assert(!b.t, '의자 밀어 넣기'); assert.deepStrictEqual(b.c1, ['c2']); }
+// 「다른 각도」 자리끼리는 1m 이상 떨어져 있다
+D.rooms.forEach((r) => { const v = C.viewpoints(r, D.openings, []); v.forEach((a, i) => v.slice(i + 1).forEach((b) => assert(Math.hypot(a.x - b.x, a.y - b.y) >= 1000, `${r.id} 시점이 겹침`))); });
+// 가구가 시야를 막으면 그 자리는 쓰지 않는다(다용도실 문 앞 냉장고)
+{ const r = D.rooms.find((x) => x.id === 'r_util'), fridge = { id: 'f', kind: 'fridge', x: 8350, y: 7435, w: 912, d: 920, h: 1853, rot: 0 }, v = C.outsideViews(r, D.openings, D.rooms, [fridge]);
+  v.forEach((p) => assert(!C.inPoly(p.x, p.y, C.footprint(fridge)) && !(p.x < 8806 && p.x > 7000), '냉장고 뒤에 서지 않음')); }
+// 작은 공간은 옆 공간에서 문 너머로 본다(자리는 다른 방, 바라보는 곳은 그 공간 가운데)
+['r_ent', 'r_util', 'r_store'].forEach((id) => { const r = D.rooms.find((x) => x.id === id), v = C.outsideViews(r, D.openings, D.rooms); assert(v.length, id);
+  assert(!C.inPoly(v[0].x, v[0].y, r.pts) && C.roomAt(D.rooms, v[0].x, v[0].y), `${id} 자리는 옆 공간`); const c = C.centroid(r.pts); assert.deepStrictEqual([v[0].tx, v[0].ty], [Math.round(c[0]), Math.round(c[1])]); });
 console.log('sim-core: 모든 테스트 통과');

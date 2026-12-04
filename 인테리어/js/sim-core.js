@@ -191,15 +191,29 @@
         const m = (o.a0 + o.a1) / 2, x = (l.axis === 'h' ? m : l.c) + n[0] * 450, y = (l.axis === 'h' ? l.c : m) + n[1] * 450;
         const t = free(x, y) && aim(x, y); if (t) out.push({ x, y, t, at: 'door' }); }); });
     corners.forEach(([x, y]) => { const t = free(x, y) && aim(x, y); if (t) out.push({ x, y, t, at: 'corner' }); });
+    // 벽 가운데(귀퉁이가 가구로 막혔을 때도 다른 각도가 나오게)
+    const Q = inset(room.pts, HALF + 380); edges(Q).forEach(([a, b]) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1600) return; const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, t = free(x, y) && aim(x, y); if (t) out.push({ x, y, t, at: 'side' }); });
     // 점수: 화면(좌우 45°) 안에 가려지지 않고 보이는 가구 수 + 멀리서 넓게 보는지 + 문 앞인지
     const score = (v) => { const a0 = Math.atan2(v.t[1] - v.y, v.t[0] - v.x);
       const seen = mine.filter((it) => { const d = Math.atan2(it.y - v.y, it.x - v.x) - a0, w = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); return w < Math.PI / 4 && sees(v.x, v.y, [it.x, it.y]); }).length;
       // 트인 정도: 화면 안 9방향으로 벽에 닿을 때까지 거리의 평균(가까운 벽이 화면을 막으면 낮다)
       let open = 0; for (let i = -4; i <= 4; i++) { const a = a0 + (i * Math.PI) / 18; let L = 100; while (L < 9000 && inPoly(v.x + Math.cos(a) * L, v.y + Math.sin(a) * L, room.pts)) L += 100; open += L / 9; }
-      return seen + open / 1500 + (v.at === 'door' ? 0.5 : 0); };
+      return seen + open / 1500 + (v.at === 'door' ? 0.5 : v.at === 'corner' ? 0.2 : 0); };
     out.forEach((v) => (v.s = score(v))); out.sort((p, q) => q.s - p.s);
+    // 1m 안에 있는 자리는 같은 장면이라 점수 높은 것 하나만 남긴다
+    for (let i = 0; i < out.length; i++) for (let j = out.length - 1; j > i; j--) if (Math.hypot(out[j].x - out[i].x, out[j].y - out[i].y) < 1000) out.splice(j, 1);
     if (!out.length) out.push({ x: c[0], y: c[1], t: [c[0] + 1000, c[1]], at: 'center' });
     return out.map((v) => ({ x: Math.round(v.x), y: Math.round(v.y), tx: Math.round(v.t[0]), ty: Math.round(v.t[1]), at: v.at }));
+  }
+  // 작은 공간(현관·다용도실 등)은 안에 서면 벽만 보인다. 옆 공간에서 문 너머로 들여다보는 자리.
+  function outsideViews(room, openings, rooms, items) {
+    const nr = inNormal(room.pts), c = centroid(room.pts), out = [], tall = (items || []).filter((it) => solid(it) && (+it.z || 0) < 1400 && (+it.z || 0) + +it.h > 900).map(footprint);
+    const clear = (x0, y0, x1, y1) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 80); for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n; if (tall.some((f) => inPoly(x, y, f))) return false; } return true; };
+    edges(room.pts).forEach((e) => { const l = lineOf(e), n = nr(e);
+      opsOn(openings, l.axis, l.c).filter((o) => (o.kind === 'door' || o.kind === 'open') && o.a0 >= l.a0 - 1 && o.a1 <= l.a1 + 1).forEach((o) => {
+        const m = (o.a0 + o.a1) / 2, px = l.axis === 'h' ? m : l.c, py = l.axis === 'h' ? l.c : m;
+        for (const back of [1600, 1300, 1000, 700]) { const x = px - n[0] * back, y = py - n[1] * back, r2 = roomAt(rooms, x, y); if (r2 && r2 !== room && clear(x, y, px + n[0] * 300, py + n[1] * 300)) { out.push({ x: Math.round(x), y: Math.round(y), tx: Math.round(c[0]), ty: Math.round(c[1]), at: 'outside', w: o.a1 - o.a0 }); break; } } }); });
+    return out.sort((a, b) => b.w - a.w);
   }
   // 새 가구를 놓을 빈 자리: 방 안에서 벽·다른 가구와 겹치지 않는 곳 중 방 가운데에 가장 가까운 곳. 없으면 null.
   function freeSpot(room, it, items, pieces, avoid) {
@@ -474,7 +488,7 @@
   }
 
   const api = { WALL_T, HALF, CEIL, wallLines, wallPieces, pieceRect, roomFaces, inset, inPoly, roomAt, bbox, edges, cutIv, mergeIv,
-    KINDS, SIZES, GROUPS, parts, footprint, satOverlap, collisions, clearance, centroid, viewpoints, freeSpot, wallGap, wallSnap, doors, doorBlocks, gaps, AISLE, snapMove, walkable, labelSpot,
+    KINDS, SIZES, GROUPS, parts, footprint, satOverlap, collisions, clearance, centroid, viewpoints, outsideViews, freeSpot, wallGap, wallSnap, doors, doorBlocks, gaps, AISLE, snapMove, walkable, labelSpot,
     TYPES, presetFor, numIn, S2L, l2s, fromRGBA, toRGBA, meanLin, delight, makeTileable, tileAxis, layUnits, heightOf, normalMap, roughMap, glossToRough, calibTarget, gainFor, applyGain, autoCrop, buildMaps, PAPER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SIMCORE = api;
 })(this);

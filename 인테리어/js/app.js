@@ -98,7 +98,7 @@
   const changes = () => state.logs.filter((l) => l.type === 'change').reduce((a, l) => a + (+l.amount || 0), 0);
   const qLines = () => B.lines.filter((l) => l.id !== 'fee');
   const vTotal = (v) => { const it = Object.values(v.items || {}).reduce((a, x) => a + (+x || 0), 0); return it || v.quote || 0; };
-  const photoIds = () => [...Object.values(state.tasks).flatMap((u) => u.photos || []), ...state.logs.flatMap((l) => l.photos || []), ...Object.values((state.sim || {}).mats || {}).flatMap((m) => [m.maps && m.maps.base, m.maps && m.maps.normal, m.maps && m.maps.rough, m.srcPhoto]).filter(Boolean)];
+  const photoIds = () => [...Object.values(state.tasks).flatMap((u) => u.photos || []), ...state.logs.flatMap((l) => l.photos || []), ...Object.values((state.siaan || {}).rooms || {}).flatMap((r) => r.photos || []), ...Object.values((state.siaan || {}).shots || {}).flat(), ...Object.values((state.sim || {}).mats || {}).flatMap((m) => [m.maps && m.maps.base, m.maps && m.maps.normal, m.maps && m.maps.rough, m.srcPhoto]).filter(Boolean)];
   const photoStrip = (ids, kind, id) => `<div class="phs">${(ids || []).map((p) => `<button class="ph" data-a="photo" data-p="${p}" data-kind="${kind}" data-id="${id}" aria-label="사진 크게 보기"><img data-ph="${p}" alt=""></button>`).join('')}${shared ? '' : `<label class="ph add">사진 추가<input type="file" accept="image/*" multiple hidden data-c="photo" data-kind="${kind}" data-id="${id}"></label>`}</div>`;
   function surveyRecs() { // 우리집 진단 답변 → 결정 항목 추천
     const v = state.survey || {}, r = {}, age = v.year ? 2027 - v.year : 0;
@@ -653,6 +653,52 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     return L.map(fold).join('\r\n');
   }
 
+  // ── 시안: 업체 협의용 A4 문서(PDF) ──
+  const SIA = () => (state.siaan = state.siaan || {}), siaRoom = (id) => { const s = SIA(); s.rooms = s.rooms || {}; return (s.rooms[id] = s.rooms[id] || {}); };
+  function vSiaan() {
+    const sa = state.siaan || {}, rs = sa.rooms || {}, shots = sa.shots || {}, on = D.rooms.filter((r) => !(rs[r.id] || {}).off), nShot = Object.values(shots).flat().length, ro = shared ? 'disabled' : '';
+    const thumb = (id, del) => `<span class="sia-th"><img data-ph="${id}" alt="">${del && !shared ? `<button class="x" aria-label="사진 빼기" data-a="siaPhDel" data-id="${del[0]}" data-p="${id}">✕</button>` : ''}</span>`;
+    const scope = (r) => (r.dec || []).map((id) => { const d = dec(id); return d ? `${d.title.split(' (')[0]} ${optOf(d).label.split(' (')[0]}` : ''; }).filter(Boolean).join(' · ');
+    return `<p class="hint">인테리어 업체와 협의할 때 보여 줄 <b>시안 문서(A4 PDF)</b>를 만듭니다. 공사 범위·일정·전체 배치도에 이어 <b>공간마다 한 장씩</b> 3D 장면, 평면·가구, 공사 내용, 마감재, 참고 사진 3장, 요청 사항이 들어가고, 마지막에 자재 목록과 <b>업체에 확인할 것</b>(답변 적는 줄 포함)이 붙습니다.</p>
+      <div class="card sia-top"><div class="sia-k"><div><small>포함 공간</small><b>${on.length}<em>/${D.rooms.length}</em></b></div><div><small>3D 장면</small><b>${nShot}<em>장</em></b></div><div><small>참고 사진</small><b>${on.reduce((a, r) => a + ((rs[r.id] || {}).photos || []).length, 0)}<em>장</em></b></div></div>
+        <div class="form2"><label>시안 차수<input type="number" inputmode="numeric" min="1" max="99" data-c="sia" data-k="ver" value="${sa.ver || 1}" ${ro}></label><label>문의(이름·연락처)<input data-c="sia" data-k="contact" value="${esc(sa.contact || '')}" placeholder="${esc(ME() || '이름')} · 010-0000-0000" maxlength="40" ${ro}></label></div>
+        <label class="chk"><input type="checkbox" data-c="siaB" ${sa.budget ? 'checked' : ''} ${ro}><span>예산을 시안에 넣기 <small class="muted">— 기본은 빼 둡니다. 상한을 먼저 알리면 견적이 그 금액에 맞춰 나오기 쉽습니다.</small></span></label>
+        <div class="btns"><button class="btn primary" data-a="siaPdf" ${ui.siaBusy ? 'disabled' : ''}>PDF 만들어 보내기</button><button class="btn" data-a="siaPrev" ${ui.siaBusy ? 'disabled' : ''}>미리 보기</button></div>
+        <p class="sia-st" id="siaSt">${esc(ui.siaBusy || (ui.siaDone ? `완성: ${ui.siaDone}` : ''))}</p>
+        <small class="muted">휴대폰에서는 PDF가 만들어지면 바로 카톡·문자로 보낼 수 있는 공유 창이 뜹니다. 카톡 안에서 이 앱을 열었다면 공유·저장이 막힐 수 있으니 오른쪽 위 메뉴에서 「다른 브라우저로 열기」를 눌러 주세요.</small></div>
+      ${ui.siaPages && ui.siaPages.length ? `<h2>미리 보기 <small>${ui.siaPages.length}쪽</small></h2><div class="sia-pv">${ui.siaPages.map((u, i) => `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${i + 1}쪽" loading="lazy"><small>${i + 1}</small></a>`).join('')}</div><button class="btn ghost wide" data-a="siaPvClose">미리 보기 닫기</button>` : ''}
+      <div class="card"><h3>원하는 분위기</h3><textarea data-c="sia" data-k="mood" rows="3" maxlength="400" placeholder="예: 화이트와 밝은 우드 톤, 몰딩·문선은 얇고 단순하게, 거실 천장 간접조명, 수납은 붙박이로 숨기기" ${ro}>${esc(sa.mood || '')}</textarea><small class="muted">표지에 들어갑니다. 업체가 전체 방향을 잡는 데 가장 중요합니다.</small></div>
+      <div class="card"><h3>3D 장면</h3><p class="muted">공간마다 2장을 「3D 배치」의 가구·바닥·벽 자재 그대로 찍습니다. 가구나 자재를 바꿨으면 다시 찍으세요.${sa.shotAt ? ` 마지막으로 찍은 때: ${new Date(sa.shotAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</p>
+        <div class="btns"><button class="btn" data-a="siaShots" ${ui.siaBusy || shared ? 'disabled' : ''}>${nShot ? '포함 공간 3D 장면 다시 찍기' : '포함 공간 3D 장면 찍기'}</button><button class="btn ghost" data-a="go" data-v="sim">3D 배치 열기</button></div></div>
+      <h2>공간별 내용 <small>${on.length}곳 포함</small></h2>
+      <div class="btns"><button class="btn small" data-a="siaAll" data-k="on" ${ro}>모두 포함</button><button class="btn small" data-a="siaAll" data-k="off" ${ro}>모두 빼기</button></div>
+      ${D.rooms.map((r) => { const x = rs[r.id] || {}, inc = !x.off, ph = x.photos || [], sh = shots[r.id] || [];
+        return `<div class="card sia-room ${inc ? '' : 'off'}"><label class="chk"><input type="checkbox" data-c="siaOn" data-id="${r.id}" ${inc ? 'checked' : ''} ${ro}><span><b>${esc(r.name)}</b> <small class="muted">${r.area}㎡ · ${esc(scope(r) || '공사 항목 없음')}</small></span></label>
+          ${inc ? `${sh.length ? `<div class="sia-ths">${sh.map((id) => thumb(id)).join('')}<small class="muted">3D 장면</small></div>` : ''}
+          <h4>참고 사진 <small>${ph.length}/3</small></h4><div class="sia-ths">${ph.map((id) => thumb(id, [r.id])).join('')}${ph.length < 3 && !shared ? `<label class="sia-add">+ 사진<input type="file" accept="image/*" multiple hidden data-c="siaPhoto" data-id="${r.id}"></label>` : ''}</div>
+          <label>요청 사항 <small class="muted">한 줄에 하나씩</small><textarea data-c="siaRoom" data-id="${r.id}" data-k="memo" rows="3" maxlength="600" placeholder="${esc({ r_living: '예: TV 벽 콘센트 2구 + 매립 배관, 식탁 위 펜던트 조명 자리', r_bath: '예: 젠다이 선반, 수건장 위치, 바닥 미끄럼 방지 타일', r_bed1: '예: 침대 양옆 콘센트, 붙박이장 안 조명', r_ent: '예: 신발장 아래 간접조명, 중문 원슬라이딩' }[r.id] || '예: 콘센트·조명 위치, 수납, 원하는 마감')}" ${ro}>${esc(x.memo || '')}</textarea></label>` : ''}</div>`; }).join('')}
+      <div class="card"><h3>업체에 확인할 것</h3><textarea data-c="sia" data-k="ask" rows="4" maxlength="1200" placeholder="한 줄에 하나씩. 예: 거실 확장 없이 단열만 보강하면 얼마나 드나요?" ${ro}>${esc(sa.ask || '')}</textarea>
+        <small class="muted">적은 질문 뒤에 일정 가능 여부, 「검토 중」인 결정, 아직 안 고른 자재, 견적·계약 때 꼭 확인할 것(포함 범위·품번·공정표·하자 보수·추가 공사·지급 단계)이 자동으로 붙고, 질문마다 답을 적을 줄이 생깁니다.</small></div>`;
+  }
+  const siaEnv = () => ({ state, D, E, S, B, C: window.SIMCORE, PH, fd, won, range, optOf, confirmed, mats, ME: ME(), today: TODAY() });
+  const siaSt = (t) => { ui.siaBusy = t; const el = $('#siaSt'); if (el) el.textContent = t; };
+  async function siaBuild() {
+    if (ui.siaBusy) return null; siaSt('시안 준비 중'); render(true);
+    try { const m = await import('./siaan.js'), res = await m.build(siaEnv(), siaSt); (ui.siaPages || []).forEach((u) => URL.revokeObjectURL(u)); ui.siaPages = res.pages.map((p) => URL.createObjectURL(p.blob)); return { m, res }; }
+    catch (e) { console.error(e); toast('시안을 만들지 못했습니다. 다시 시도해 주세요.'); return null; } finally { ui.siaBusy = ''; }
+  }
+  async function siaShots() {
+    const on = D.rooms.filter((r) => !((SIA().rooms || {})[r.id] || {}).off).map((r) => r.id); if (!on.length) return toast('포함한 공간이 없습니다');
+    siaSt('3D 화면 준비 중'); render(true);
+    try { const m = SIM || (SIM = await import('./sim3d.js')), total = on.length * 2;
+      const res = await m.capture($('#sim'), simCtx, on, 2, (k) => siaSt(`3D 장면 찍는 중 ${k}/${total}`));
+      const old = Object.assign({}, SIA().shots || {}), next = Object.assign({}, old);
+      for (const [rid, blobs] of Object.entries(res)) { const ids = []; for (const b of blobs) { if (!b) continue; const id = uid(); await PH.put(id, b); PH.up(id, b); ids.push(id); } (old[rid] || []).forEach(phDel); next[rid] = ids; }
+      mutate(() => { SIA().shots = next; SIA().shotAt = Date.now(); act(`시안 3D 장면 ${Object.values(res).flat().length}장 찍음`); }); toast('3D 장면을 찍었습니다');
+    } catch (e) { console.error(e); toast('이 기기에서는 3D 장면을 찍을 수 없습니다'); } finally { siaSt(''); render(true); }
+  }
+  const phDel = (id) => { PH.del(id).catch(() => {}); if (NET.on) fetch('api/photo/' + id, { method: 'DELETE', headers: NET.h() }).catch(() => {}); };
+
   // ── 설정 ──
   function vSettings() {
     const opts = S.tasks.filter((t) => t.phase === 'build' && !t.custom).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
@@ -670,9 +716,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <div class="btns"><button class="btn primary" data-a="export">내보내기(백업)</button><label class="btn">가져오기<input type="file" accept=".json,application/json" data-c="import" hidden></label><button class="btn danger" data-a="reset">전체 초기화</button></div></div>`;
   }
 
-  const MORE = [['sim', '3D 배치', '가구 배치, 자재 입혀 보기'], ['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
+  const MORE = [['siaan', '시안 (업체 협의용)', '공간별 3D·자재·요청 사항 PDF'], ['sim', '3D 배치', '가구 배치, 자재 입혀 보기'], ['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
   const vMore = () => `<p class="hint">입력한 내용은 이 기기에 자동으로 저장됩니다.</p><div class="grid">${MORE.map(([v, l, s]) => `<button class="card tile" data-a="go" data-v="${v}"><b>${l}</b><small>${s}</small><span class="go">›</span></button>`).join('')}</div>`;
-  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], sim: ['3D 배치', () => ''], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
+  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], sim: ['3D 배치', () => ''], siaan: ['시안 (업체 협의용)', vSiaan], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
   const NAV = ['home', 'decide', 'schedule', 'budget', 'more'];
 
   // ── 렌더 ──
@@ -739,6 +785,16 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       try { await navigator.clipboard.writeText(txt); toast('글을 복사했습니다. 문자·카톡에 붙여 넣으세요'); } catch (e) { ui.copyText = txt; render(true); } },
     copyClose: () => { ui.copyText = ''; render(true); },
     edit: (d) => { ui.edit = d.id || null; render(true); },
+    siaShots: () => siaShots(),
+    siaPrev: async () => { const r = await siaBuild(); render(true); if (r) { const el = $('.sia-pv'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+    siaPvClose: () => { (ui.siaPages || []).forEach((u) => URL.revokeObjectURL(u)); ui.siaPages = null; render(true); },
+    siaPdf: async () => { const r = await siaBuild(); if (!r) return render(true); siaSt('PDF로 묶는 중'); const blob = await r.m.toPdf(r.res, ME()), U = D.unit || {};
+      const name = `시안${r.res.ver}차-${(U.complex || '우리집').replace(/\s+/g, '')}${U.dong || ''}-${todayStr().replace(/-/g, '')}.pdf`, file = new File([blob], name, { type: 'application/pdf' });
+      ui.siaDone = `${name} · ${r.res.pages.length}쪽 · ${(blob.size / 1048576).toFixed(1)}MB`; siaSt(''); render(true); act(`시안 ${r.res.ver}차 PDF 만듦`); save();
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: r.res.title }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      download(name, blob); toast('PDF를 내려받았습니다. 카톡·문자로 보내세요'); },
+    siaAll: (d) => mutate(() => D.rooms.forEach((r) => { const x = siaRoom(r.id); if (d.k === 'off') x.off = true; else delete x.off; })),
+    siaPhDel: (d) => { if (!confirm('이 참고 사진을 뺄까요?')) return; mutate(() => { const x = siaRoom(d.id); x.photos = (x.photos || []).filter((p) => p !== d.p); }); phDel(d.p); },
     sim: (d) => { ui.sim = +d.n; render(true); },
     task: (d) => { ui.sheet = d.id; ui.sel = d.id; render(); $('#sheet .sheet-in').scrollTop = 0; },
     close: () => { ui.sheet = null; render(); },
@@ -797,6 +853,13 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     sbool: (d, el) => mutate(() => { state[d.k] = el.checked; }),
     check: (d, el) => mutate(() => { (state.checks[d.id] = state.checks[d.id] || {})[d.i] = el.checked; }),
     firm: (d, el) => mutate(() => { const fm = (state.firm = state.firm || {}), v = el.value.trim(); if (v === '') delete fm[d.id]; else fm[d.id] = { v: Math.max(0, Math.round(+v * 10) / 10 || 0), src: 'me', by: ME() }; }),
+    sia: (d, el) => mutate(() => { const v = el.value; if (d.k === 'ver') SIA().ver = Math.max(1, Math.min(99, Math.round(+v) || 1)); else SIA()[d.k] = v.slice(0, 1200); }),
+    siaB: (d, el) => mutate(() => { SIA().budget = el.checked; }),
+    siaOn: (d, el) => mutate(() => { const x = siaRoom(d.id); if (el.checked) delete x.off; else x.off = true; }),
+    siaRoom: (d, el) => mutate(() => { siaRoom(d.id)[d.k] = el.value.slice(0, 600); }),
+    siaPhoto: async (d, el) => { const x = siaRoom(d.id), room = (x.photos = x.photos || []); let n = 0;
+      for (const f of [...el.files].slice(0, 3 - room.length)) { try { const id = uid(), blob = await shrink(f); await PH.put(id, blob); PH.up(id, blob); room.push(id); n++; } catch (e) { toast('이 브라우저에서는 사진을 저장할 수 없습니다'); break; } }
+      if (el.files.length > n && room.length >= 3) toast('공간마다 3장까지 넣을 수 있습니다'); if (n) { save(); render(true); } },
     paid: (d, el) => mutate(() => { const p = state.payments.find((x) => x.id === d.id); p.paid = el.checked; if (p.paid) act(`지급 완료: ${p.label} ${won(p.amount)}원`); }),
     towner: (d, el) => { let v = el.value;
       if (v === '__new') { const n = (prompt('맡을 사람 이름') || '').trim().slice(0, 12); if (!n) return render(true);
