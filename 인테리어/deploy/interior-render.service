@@ -1,0 +1,18 @@
+# 실사 렌더 작업자 — 동기화 서버와 분리(동기화 서버에는 Docker 권한을 주지 않는다). 127.0.0.1:8788 에서만 듣는다.
+[Unit]
+Description=interior-pm render worker (Blender Cycles in Docker)
+After=docker.service network.target
+Requires=docker.service
+
+[Service]
+User=ubuntu
+Group=docker
+Environment=RENDER_PORT=8788
+Environment=RENDER_CPUS=3
+ExecStart=/usr/bin/env node /opt/interior-pm/render/worker.js
+Nice=10
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

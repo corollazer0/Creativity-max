@@ -84,6 +84,10 @@
     table: { label: '식탁', w: 1400, d: 800, h: 740, color: '#d8c7ac', parts: (w, d, h) => [P(0, h - 30, 0, w, 30, d), ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => P(sx * (w / 2 - 60), 0, sz * (d / 2 - 60), 50, h - 30, 50)))] },
     shelf: { label: '책장·선반', w: 800, d: 300, h: 1800, color: '#efece6', parts: (w, d, h) => { const n = Math.max(2, Math.round(h / 360)), out = [P(-w / 2 + 9, 0, 0, 18, h, d), P(w / 2 - 9, 0, 0, 18, h, d), P(0, 0, -d / 2 + 4, w, h, 8)];
       for (let i = 0; i <= n; i++) out.push(P(0, Math.min(h - 18, (h / n) * i), 0, w - 36, 18, d - 8));
+      // 책: 칸마다 한두 묶음(결정적 무늬라 매번 같은 모습)
+      for (let i = 0; i < n; i++) { const y0 = (h / n) * i + 18, ch = h / n - 18, seed = (i * 7 + Math.round(w)) % 5; if (seed === 3) continue; let x = -w / 2 + 30 + (seed * 37) % Math.max(1, w * 0.3), k = 0;
+        const end = x + Math.min(w * (0.35 + (seed % 3) * 0.15), w - 80); while (x < end) { const bw = 22 + ((k * 13 + seed * 5) % 4) * 8, bh = Math.min(ch - 20, ch * (0.62 + ((k * 7 + seed) % 5) * 0.07)); out.push(P(x + bw / 2, y0, 6, bw, bh, d * 0.72, ['bookA', 'bookB', 'bookC', 'bookD'][(k + seed) % 4])); x += bw + 2; k++; }
+        if (seed % 2) out.push(P(w / 2 - 90, y0, 0, 90, Math.min(ch - 40, 160), 90, 'pot')); }
       return out; } },
     fridge: { label: '냉장고', w: 912, d: 920, h: 1853, color: '#e7e6e2', parts: (w, d, h) => [P(0, 0, 0, w, h, d), P(0, 30, d / 2 + 1, 4, h - 60, 3, 'dark'), P(-30, h * 0.45, d / 2 + 15, 20, h * 0.3, 25, 'metal'), P(30, h * 0.45, d / 2 + 15, 20, h * 0.3, 25, 'metal')] },
     washer: { label: '세탁기', w: 686, d: 830, h: 990, color: '#f2f2f0', parts: (w, d, h) => [P(0, 0, 0, w, h, d), C(0, h * 0.45, d / 2 + 15, w * 0.3, 30, 'dark', 'z'), C(0, h * 0.45, d / 2 + 31, w * 0.23, 2, 'glass', 'z'), P(0, h - 120, d / 2 + 1, w - 40, 90, 3, 'dark')] },
@@ -109,6 +113,29 @@
     lamp: { label: '스탠드 조명', w: 450, d: 450, h: 1600, color: '#2b2c2f', parts: (w, d, h) => [C(0, 12, 0, Math.min(w, d) * 0.32, 24, 'dark'), C(0, h * 0.42, 0, 12, h * 0.8, 'metal'), C(0, h - 170, 0, Math.min(w, d) / 2, 320, 'shade')] },
     piano: { label: '피아노', w: 1500, d: 600, h: 1250, color: '#1d1d20', parts: (w, d, h) => [P(0, 0, -d / 2 + 160, w, h, 320), P(0, 650, 40, w, 120, d - 80), P(0, 700, d / 2 - 140, w - 160, 25, 150, 'white'), P(-w / 2 + 40, 0, 40, 80, 650, d - 80), P(w / 2 - 40, 0, 40, 80, 650, d - 80)] },
   });
+  // 구(화분 잎 등): s:'sph'
+  const SPH = (x, y, z, r, m) => ({ s: 'sph', x, y, z, r, m: m || 'leaf' });
+  // 3안 제안용: 주방·욕실 설비, 조명, 식물, 커튼, 그림. 색은 가구별로 바꿀 수 있다(it.counter 상판, it.splash 벽타일, it.metal 수전·손잡이).
+  Object.assign(KINDS, {
+    kitchen: { label: '주방가구(일자)', w: 2800, d: 600, h: 2200, color: '#f1efea', wall: true, parts: (w, d, h) => { const out = [P(0, 0, 25, w - 20, 100, d - 70, 'dark'), P(0, 100, 0, w, 740, d), P(0, 840, 10, w + 10, 30, d + 20, 'counter'),
+      P(0, 870, -d / 2 + 6, w, Math.max(10, h - 760 - 870), 10, 'splash'), P(0, h - 760, -d / 2 + 175, w, 760, 350)];
+      const n = Math.max(2, Math.round(w / 600)); for (let i = 1; i < n; i++) { out.push(P(-w / 2 + (w / n) * i, 110, d / 2 + 1, 3, 720, 2, 'dark')); out.push(P(-w / 2 + (w / n) * i, h - 750, -d / 2 + 351, 3, 740, 2, 'dark')); }
+      out.push(P(-w * 0.22, 835, 20, Math.min(780, w * 0.28), 8, 420, 'black'), C(-w * 0.22, 1000, -d / 2 + 90, 14, 330, 'metal'), C(-w * 0.22, 1150, -d / 2 + 160, 12, 150, 'metal', 'z'));
+      out.push(P(w * 0.22, 868, 30, 580, 6, 500, 'screen')); return out; } },
+    toilet: { label: '양변기', w: 380, d: 700, h: 780, color: '#f7f7f5', parts: (w, d, h) => [P(0, 0, 60, w * 0.62, 380, d * 0.55, 'ceramic'), P(0, 340, 70, w, 60, d * 0.78, 'ceramic'), P(0, 0, -d / 2 + 90, w * 0.95, h, 170, 'ceramic'), P(0, 405, 80, w * 0.96, 20, d * 0.72, 'ceramic')] },
+    basin: { label: '세면대·거울', w: 800, d: 470, h: 1900, color: '#e9e3d8', wall: true, parts: (w, d, h) => [P(0, 330, 0, w, 470, d), P(0, 800, 10, w + 10, 90, d + 20, 'ceramic'), P(0, 840, 40, w * 0.55, 52, d * 0.6, 'basinIn'),
+      C(0, 960, -d / 2 + 70, 12, 220, 'metal'), C(0, 1060, -d / 2 + 130, 10, 120, 'metal', 'z'), P(0, 1050, -d / 2 + 10, w * 0.9, Math.max(300, h - 1100), 20, 'frame2'), P(0, 1070, -d / 2 + 21, w * 0.9 - 40, Math.max(260, h - 1140), 3, 'mirror'), P(0, 560, d / 2 + 1, w - 30, 4, 3, 'dark')] },
+    shower: { label: '샤워 부스', w: 900, d: 900, h: 2000, color: '#cfd8dc', parts: (w, d, h) => [P(0, 0, d / 2 - 15, w, h, 10, 'glass'), P(-w / 2 + 10, 0, d / 2 - 15, 20, h, 22, 'metal'), P(w / 2 - 10, 0, d / 2 - 15, 20, h, 22, 'metal'), P(0, h - 20, d / 2 - 15, w, 20, 22, 'metal'),
+      C(w / 2 - 120, h * 0.55, -d / 2 + 60, 14, h * 0.9, 'metal'), C(w / 2 - 120, h - 60, -d / 2 + 180, 110, 12, 'metal'), P(0, 0, 0, w - 20, 8, d - 20, 'tray')] },
+    bathtub: { label: '욕조', w: 1500, d: 750, h: 550, color: '#f7f7f5', wall: true, parts: (w, d, h) => [P(0, 0, 0, w, h, d, 'ceramic'), P(0, h - 300, 10, w - 140, 300, d - 140, 'basinIn'), C(w / 2 - 160, h + 60, -d / 2 + 50, 12, 140, 'metal'), C(w / 2 - 160, h + 120, -d / 2 + 110, 10, 120, 'metal', 'z')] },
+    pendant: { label: '펜던트 조명', w: 380, d: 380, h: 700, z: 1600, color: '#e9e2d3', parts: (w, d, h) => [C(0, h - (h - 200) / 2, 0, 4, h - 200, 'black'), C(0, 100, 0, Math.min(w, d) / 2, 200, 'shade')] },
+    plant: { label: '화분 식물', w: 520, d: 520, h: 1400, color: '#e5ddd0', parts: (w, d, h) => { const r = Math.min(w, d) / 2, ph = Math.min(380, h * 0.3), out = [C(0, ph / 2, 0, r * 0.62, ph, 'pot'), C(0, ph + (h - ph) * 0.3, 0, 18, (h - ph) * 0.6, 'trunk')];
+      [[0, 0.78, 0, 0.62], [-0.32, 0.62, 0.18, 0.46], [0.34, 0.66, -0.12, 0.5], [0.1, 0.92, 0.25, 0.42], [-0.15, 0.88, -0.28, 0.44]].forEach(([x, y, z, k]) => out.push(SPH(x * r, ph + (h - ph) * y, z * r, r * k, 'leaf'))); return out; } },
+    // 커튼: 레일은 창 폭 전체, 천은 양쪽으로 걷어 둔 모습(창 빛이 들어오게)
+    curtain: { label: '커튼', w: 3000, d: 120, h: 2250, color: '#ece6dc', parts: (w, d, h) => { const pw = Math.min(750, w * 0.19), n = Math.max(3, Math.round(pw / 95)), fw = pw / n, out = [P(0, h - 40, -d / 2 + 15, w, 40, 30, 'frame2')];
+      [-1, 1].forEach((sd) => { for (let i = 0; i < n; i++) out.push(P(sd * (w / 2 - pw + fw * (i + 0.5)), 0, (i % 2 ? 1 : -1) * d * 0.15, fw * 1.15, h - 40, d * 0.55, 'soft')); }); return out; } },
+    art: { label: '그림·액자', w: 800, d: 30, h: 1000, z: 1150, color: '#b9a58a', parts: (w, d, h) => [P(0, 0, 0, w, h, d, 'black'), P(0, 40, d / 2 - 4, w - 80, h - 80, 6, 'white'), P(0, 110, d / 2 + 0.5, w - 220, h - 220, 2)] },
+  });
   // 표준 크기(가로×깊이×높이 mm). 침대는 매트리스, 가전은 대표 모델 기준. 실제 가구는 줄자로 재서 고치면 된다.
   const SIZES = {
     bed: [['싱글', 1000, 2000, 900], ['슈퍼싱글', 1100, 2000, 900], ['퀸', 1500, 2000, 950], ['킹', 1600, 2000, 950], ['라지킹', 1800, 2000, 950]],
@@ -118,7 +145,10 @@
     tvstand: [['1500', 1500, 400, 450], ['1800', 1800, 400, 450], ['2400', 2400, 400, 450]],
     tv: [['55인치', 1230, 60, 710], ['65인치', 1450, 60, 830], ['75인치', 1670, 60, 960], ['85인치', 1900, 60, 1090]],
     desk: [['1000', 1000, 600, 740], ['1200', 1200, 600, 740], ['1400', 1400, 700, 740], ['1600', 1600, 800, 740]],
-    table: [['2인', 800, 800, 740], ['4인', 1400, 800, 740], ['6인', 1800, 900, 740]],
+    table: [['2인', 800, 800, 740], ['4인', 1400, 800, 740], ['6인', 1800, 900, 740], ['원형 4인', 1100, 1100, 740]],
+    kitchen: [['2400', 2400, 600, 2200], ['2800', 2800, 600, 2200], ['3200', 3200, 600, 2200]],
+    bathtub: [['1500', 1500, 750, 550], ['1700', 1700, 750, 550]],
+    curtain: [['거실 창', 3600, 120, 2250], ['방 창', 2000, 120, 2250]],
     shelf: [['600', 600, 300, 1800], ['800', 800, 300, 1800], ['1200', 1200, 300, 1800]],
     fridge: [['양문형', 912, 920, 1853], ['4도어', 912, 930, 1853], ['일반형', 700, 750, 1800]],
     kimchi: [['스탠드형', 795, 810, 1855], ['뚜껑형', 950, 680, 860]],
@@ -131,7 +161,7 @@
     piano: [['업라이트', 1500, 600, 1250], ['디지털', 1350, 400, 850]],
   };
   const GROUPS = [['침실', ['bed', 'wardrobe', 'drawer', 'nightstand', 'vanity']], ['거실', ['sofa', 'tvstand', 'tv', 'coffee', 'rug', 'shelf', 'lamp', 'piano']],
-    ['주방·식사', ['table', 'chair', 'fridge', 'kimchi']], ['공부·작업', ['desk']], ['가전', ['washer', 'dryer', 'styler', 'aircon']], ['기타', ['cabinet', 'box']]];
+    ['주방·식사', ['kitchen', 'table', 'chair', 'fridge', 'kimchi', 'pendant']], ['욕실', ['toilet', 'basin', 'shower', 'bathtub']], ['공부·작업', ['desk']], ['가전', ['washer', 'dryer', 'styler', 'aircon']], ['꾸밈', ['curtain', 'plant', 'art']], ['기타', ['cabinet', 'box']]];
   const parts = (it) => (KINDS[it.kind] || KINDS.box).parts(+it.w, +it.d, +it.h);
   // 회전한 바닥 사각형 꼭짓점 (rot: 평면도에서 시계 방향 각도)
   function footprint(it) {

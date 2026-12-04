@@ -58,6 +58,7 @@ async function bjImage(u) {
   const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 25 * 1024 * 1024) return { code: 413 };
   return { code: 200, buf, type };
 }
+const RENDER = process.env.RENDER_URL || 'http://127.0.0.1:8788', renders = new Map(); // 렌더 작업 id → 결과 사진 id
 const read = (req, max) => new Promise((ok, no) => { const chunks = []; let n = 0;
   req.on('data', (c) => { n += c.length; if (n > max) { no(new Error('too large')); req.destroy(); } else chunks.push(c); });
   req.on('end', () => ok(Buffer.concat(chunks))); req.on('error', no); });
@@ -83,6 +84,22 @@ http.createServer(async (req, res) => {
       let r; try { r = await bjImage(url.searchParams.get('u') || ''); } catch (e) { return send(res, 502, { error: 'upstream' }); }
       if (!r) return send(res, 400, { error: 'bad url' });
       return r.code === 200 ? send(res, 200, r.buf, r.type, 'private, max-age=604800') : send(res, r.code, { error: 'upstream' });
+    }
+    // 실사 렌더: 장면을 렌더 작업자(127.0.0.1:8788, Docker 안 Blender)에 넘기고, 끝나면 결과를 사진으로 보관한다
+    if (p === '/render' && req.method === 'POST') {
+      const hdr = String(req.headers['x-render'] || ''); if (!hdr || hdr.length > 20000) return send(res, 400, { error: 'bad params' });
+      const body = await read(req, 80 * 1024 * 1024); let r;
+      try { r = await fetch(RENDER + '/job', { method: 'POST', headers: { 'X-Render': hdr, 'Content-Type': 'application/octet-stream' }, body, signal: AbortSignal.timeout(60000) }); } catch (e) { return send(res, 503, { error: '렌더 작업자가 꺼져 있습니다' }); }
+      return send(res, r.status, Buffer.from(await r.arrayBuffer()));
+    }
+    const rj = p.match(/^\/render\/([a-f0-9]{16})$/);
+    if (rj && req.method === 'GET') {
+      if (renders.has(rj[1])) return send(res, 200, { state: 'done', photo: renders.get(rj[1]) });
+      let r; try { r = await fetch(`${RENDER}/job/${rj[1]}`, { signal: AbortSignal.timeout(10000) }); } catch (e) { return send(res, 503, { error: '렌더 작업자가 꺼져 있습니다' }); }
+      const j = await r.json(); if (j.state !== 'done') return send(res, r.status, j);
+      const img = await fetch(`${RENDER}/job/${rj[1]}/image`, { signal: AbortSignal.timeout(30000) }); if (!img.ok) return send(res, 502, { error: 'no image' });
+      const pid = 'r' + crypto.randomBytes(8).toString('hex'); fs.writeFileSync(path.join(PHOTOS, pid), Buffer.from(await img.arrayBuffer())); renders.set(rj[1], pid);
+      return send(res, 200, { state: 'done', photo: pid, secs: j.secs });
     }
     const m = p.match(/^\/photo\/([a-z0-9]{6,40})$/);
     if (m && req.method === 'PUT') { fs.writeFileSync(path.join(PHOTOS, m[1]), await read(req, 4 * 1024 * 1024)); return send(res, 200, { ok: true }); }

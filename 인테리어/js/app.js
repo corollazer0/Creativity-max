@@ -98,7 +98,7 @@
   const changes = () => state.logs.filter((l) => l.type === 'change').reduce((a, l) => a + (+l.amount || 0), 0);
   const qLines = () => B.lines.filter((l) => l.id !== 'fee');
   const vTotal = (v) => { const it = Object.values(v.items || {}).reduce((a, x) => a + (+x || 0), 0); return it || v.quote || 0; };
-  const photoIds = () => [...Object.values(state.tasks).flatMap((u) => u.photos || []), ...state.logs.flatMap((l) => l.photos || []), ...Object.values((state.siaan || {}).rooms || {}).flatMap((r) => r.photos || []), ...Object.values((state.siaan || {}).shots || {}).flat(), ...Object.values((state.sim || {}).mats || {}).flatMap((m) => [m.maps && m.maps.base, m.maps && m.maps.normal, m.maps && m.maps.rough, m.srcPhoto]).filter(Boolean)];
+  const photoIds = () => [...Object.values(state.tasks).flatMap((u) => u.photos || []), ...((state.sim || {}).renders || []).map((r) => r.photo), ...state.logs.flatMap((l) => l.photos || []), ...Object.values((state.siaan || {}).rooms || {}).flatMap((r) => r.photos || []), ...Object.values((state.siaan || {}).shots || {}).flat(), ...Object.values((state.sim || {}).mats || {}).flatMap((m) => [m.maps && m.maps.base, m.maps && m.maps.normal, m.maps && m.maps.rough, m.srcPhoto]).filter(Boolean)];
   const photoStrip = (ids, kind, id) => `<div class="phs">${(ids || []).map((p) => `<button class="ph" data-a="photo" data-p="${p}" data-kind="${kind}" data-id="${id}" aria-label="사진 크게 보기"><img data-ph="${p}" alt=""></button>`).join('')}${shared ? '' : `<label class="ph add">사진 추가<input type="file" accept="image/*" multiple hidden data-c="photo" data-kind="${kind}" data-id="${id}"></label>`}</div>`;
   function surveyRecs() { // 우리집 진단 답변 → 결정 항목 추천
     const v = state.survey || {}, r = {}, age = v.year ? 2027 - v.year : 0;
@@ -699,6 +699,53 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
   }
   const phDel = (id) => { PH.del(id).catch(() => {}); if (NET.on) fetch('api/photo/' + id, { method: 'DELETE', headers: NET.h() }).catch(() => {}); };
 
+  // ── 디자인 제안 3안 ──
+  const KS = () => (window.CONCEPTS || { list: [] }).list;
+  const kCalc = (K) => { const st2 = Object.assign({}, state, { decisions: Object.fromEntries(Object.entries(K.decisions).map(([k, v]) => [k, { choice: v }])), tasks: {} }); return { S2: E.schedule(st2, D, null, TODAY()), B2: E.budget(Object.assign({}, st2, { firm: {}, extras: [] }), D) }; };
+  // 렌더 사진: 집에서 직접 렌더한 것(같은 안·시점의 최신)을 먼저, 없으면 제안서에 들어 있는 기본 렌더
+  const kShot = (K, key) => { const r = ((state.sim || {}).renders || []).filter((x) => x.concept === K.id && x.view === key).sort((a, b) => b.at - a.at)[0]; return r ? { ph: r.photo } : { src: `assets/concepts/${K.id}-${key}.jpg` }; };
+  const kImg = (K, key, cls) => { const s = kShot(K, key); return s.ph ? `<img class="${cls || ''}" data-ph="${s.ph}" alt="" loading="lazy">` : `<img class="${cls || ''}" src="${s.src}" alt="" loading="lazy" data-fb="1">`; };
+  function vConcepts() {
+    const cur = (state.sim || {}).concept, open = ui.kOpen || 'A';
+    return `<p class="hint">이 집 평면(107동 104타입)에 맞춰 만든 <b>세 가지 인테리어 안</b>입니다. 안마다 가구 배치, 바닥·벽지·문·주방·욕실·조명까지 <b>결정이 필요한 항목 전부</b>와 샘플창고의 <b>실제 제품 품번</b>, 그 자재 사진으로 만든 <b>실사 렌더</b>를 담았습니다. 마음에 드는 안을 「적용」하면 결정 탭·3D 배치·시안에 그대로 들어가고(적용 전 배치는 배치안으로 보관), 업체에는 「3안 비교 제안서」를 보내 견적을 받으세요.</p>
+      <div class="btns"><button class="btn primary" data-a="kPdf" ${ui.kBusy ? 'disabled' : ''}>3안 비교 제안서 PDF</button></div><p class="sia-st" id="kSt">${esc(ui.kBusy || '')}</p>
+      <div class="seg kseg">${KS().map((K) => `<button class="${open === K.id ? 'on' : ''}" data-a="kOpen" data-k="${K.id}"><b>${K.id}안${cur === K.id ? ' ✓' : ''}</b><small>${esc(K.name)}</small></button>`).join('')}</div>
+      ${KS().filter((K) => K.id === open).map((K) => { const { S2, B2 } = kCalc(K);
+        return `<section class="kc"><div class="kc-hero">${kImg(K, K.views[0].key)}<div class="kc-cap"><small>${esc(K.views[0].label)}</small></div></div>
+          <h2 class="kc-t">${esc(K.title)}</h2><p class="kc-tag">${esc(K.tagline)}</p>
+          <div class="kc-pal">${K.palette.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div>
+          <div class="kc-k"><div><small>예상 비용(예비비 포함)</small><b>${range(B2.totalLo, B2.totalHi)}원</b></div><div class="${marginCls(S2.margin)}"><small>완공 예정</small><b>${fd(S2.end)} · ${marginTxt(S2.margin)}</b></div></div>
+          <p>${esc(K.story)}</p>
+          <div class="kc-grid">${K.views.slice(1).map((v) => `<figure><div class="kc-im">${kImg(K, v.key)}</div><figcaption>${esc(v.label)}${shared ? '' : ` <button class="lnk" data-a="kRender" data-k="${K.id}" data-v="${v.key}" ${ui.kBusy ? 'disabled' : ''}>실사 렌더</button>`}</figcaption></figure>`).join('')}</div>
+          <h3>트렌드 근거</h3><ul>${K.trends.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+          <h3>공간 쓰는 법</h3><ul>${K.layout.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+          <h3>실제 제품(샘플창고 품번)</h3><div class="chips">${Object.values(K.products).map((p) => `<span class="chip">${esc(p.label)}</span>`).join('')}</div>
+          <h3>결정·사양 전체</h3><div class="card table">${K.specs.map(([a, b, c]) => `<div class="tr"><span><b>${esc(a)}${b ? ` · ${esc(b)}` : ''}</b><small>${esc(c)}</small></span></div>`).join('')}</div>
+          ${shared ? '' : `<div class="btns"><button class="btn primary" data-a="kApply" data-k="${K.id}" ${ui.kBusy ? 'disabled' : ''}>${cur === K.id ? '이 안 다시 적용' : '이 안으로 적용'}</button><button class="btn" data-a="kRender" data-k="${K.id}" data-v="${K.views[0].key}" ${ui.kBusy ? 'disabled' : ''}>대표 장면 실사 렌더</button></div>
+          <small class="muted">「적용」은 결정 항목(검토 중으로), 바닥·벽·포인트 벽·타일·문 필름, 가구 배치를 이 안으로 바꿉니다. 「실사 렌더」는 적용한 안의 장면을 서버에서 빛 계산(Blender Cycles)해 사진처럼 만듭니다 — 한 장에 수 분~십여 분 걸리고, 끝나면 이 화면과 시안에 자동으로 들어갑니다.</small>`}</section>`; }).join('')}`;
+  }
+  const kSt = (t) => { ui.kBusy = t; const el = $('#kSt'); if (el) el.textContent = t; };
+  async function kApply(id) { const K = KS().find((x) => x.id === id); if (!K || ui.kBusy) return;
+    if (!confirm(`${K.title}을 적용할까요?\n결정 항목·바닥·벽·가구 배치가 이 안으로 바뀝니다. 지금 가구 배치는 「적용 전」 배치안으로 보관됩니다.`)) return;
+    kSt('적용 준비 중'); render(true);
+    try { const m = SIM || (SIM = await import('./sim3d.js')); const r = await m.applyConcept($('#sim'), simCtx, K, kSt); act(`디자인 제안 적용: ${K.title}`); save(); toast(`${K.title}을 적용했습니다(자재 ${r.mats}개, 가구 ${r.items}개)`); }
+    catch (e) { console.error(e); toast(e.message || '적용하지 못했습니다'); } finally { kSt(''); render(true); } }
+  async function kRender(id, key) { const K = KS().find((x) => x.id === id), v = K && K.views.find((x) => x.key === key); if (!v || ui.kBusy) return;
+    if ((state.sim || {}).concept !== id) return toast(`먼저 ${K.id}안을 적용해야 그 안의 장면을 렌더할 수 있습니다`);
+    kSt('실사 렌더 준비 중'); render(true);
+    try { const m = SIM || (SIM = await import('./sim3d.js')); const r = await m.requestRender($('#sim'), simCtx, v, { time: K.sunTime }, kSt);
+      mutate(() => { const sm = (state.sim = state.sim || {}); (sm.renders = sm.renders || []).push({ id: uid(), photo: r.photo, concept: id, view: key, room: v.room, label: v.label, at: Date.now(), by: ME(), secs: r.secs }); act(`실사 렌더: ${K.id}안 ${v.label}`); });
+      toast(`렌더가 끝났습니다(${Math.round((r.secs || 0) / 60)}분)`); }
+    catch (e) { console.error(e); toast(e.message || '렌더하지 못했습니다'); } finally { kSt(''); render(true); } }
+
+  async function kPdf() { if (ui.kBusy) return; kSt('제안서 준비 중'); render(true);
+    try { const m = await import('./siaan.js'), res = await m.buildProposal(Object.assign(siaEnv(), { K: KS(), kShot, kCalc }), kSt), blob = await m.toPdf(res, ME());
+      const name = `디자인제안서-3안-${todayStr().replace(/-/g, '')}.pdf`, file = new File([blob], name, { type: 'application/pdf' }); act('3안 비교 제안서 PDF 만듦'); save();
+      kSt(''); render(true);
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: res.title }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      download(name, blob); toast('제안서 PDF를 내려받았습니다'); }
+    catch (e) { console.error(e); toast('제안서를 만들지 못했습니다'); } finally { kSt(''); render(true); } }
+
   // ── 설정 ──
   function vSettings() {
     const opts = S.tasks.filter((t) => t.phase === 'build' && !t.custom).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
@@ -716,9 +763,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <div class="btns"><button class="btn primary" data-a="export">내보내기(백업)</button><label class="btn">가져오기<input type="file" accept=".json,application/json" data-c="import" hidden></label><button class="btn danger" data-a="reset">전체 초기화</button></div></div>`;
   }
 
-  const MORE = [['siaan', '시안 (업체 협의용)', '공간별 3D·자재·요청 사항 PDF'], ['sim', '3D 배치', '가구 배치, 자재 입혀 보기'], ['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
+  const MORE = [['concepts', '디자인 제안 3안', '배치·마감·실사 렌더 비교'], ['siaan', '시안 (업체 협의용)', '공간별 3D·자재·요청 사항 PDF'], ['sim', '3D 배치', '가구 배치, 자재 입혀 보기'], ['assign', '역할 분배', '할 일 담당자 나누기'], ['survey', '우리집 진단', '집 상태에 맞는 추천'], ['materials', '자재·발주', '선택·발주 기한 관리'], ['checklist', '체크리스트', '계약·착공·입주 점검'], ['vendors', '업체·견적', '견적 비교, 연락처'], ['log', '일지·하자', '현장 기록, 변경 합의'], ['plan', '평면도', '방별 결정·물량'], ['glossary', '용어 사전', '현장 용어 풀이'], ['settings', '설정·백업', '일정, 내보내기']];
   const vMore = () => `<p class="hint">입력한 내용은 이 기기에 자동으로 저장됩니다.</p><div class="grid">${MORE.map(([v, l, s]) => `<button class="card tile" data-a="go" data-v="${v}"><b>${l}</b><small>${s}</small><span class="go">›</span></button>`).join('')}</div>`;
-  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], sim: ['3D 배치', () => ''], siaan: ['시안 (업체 협의용)', vSiaan], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
+  const VIEWS = { home: ['홈', vHome], decide: ['결정', vDecide], schedule: ['공정', vSchedule], budget: ['예산', vBudget], more: ['더보기', vMore], materials: ['자재·발주', vMaterials], checklist: ['체크리스트', vChecklist], align: ['일정 수정', vAlign], assign: ['역할 분배', vAssign], sim: ['3D 배치', () => ''], siaan: ['시안 (업체 협의용)', vSiaan], concepts: ['디자인 제안 3안', vConcepts], survey: ['우리집 진단', vSurvey], print: ['인쇄·공유', vPrint], vendors: ['업체·견적', vVendors], log: ['일지·하자', vLog], plan: ['평면도', vPlan], glossary: ['용어 사전', vGlossary], settings: ['설정·백업', vSettings] };
   const NAV = ['home', 'decide', 'schedule', 'budget', 'more'];
 
   // ── 렌더 ──
@@ -786,6 +833,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     copyClose: () => { ui.copyText = ''; render(true); },
     edit: (d) => { ui.edit = d.id || null; render(true); },
     siaShots: () => siaShots(),
+    kOpen: (d) => { ui.kOpen = d.k; render(true); }, kApply: (d) => kApply(d.k), kRender: (d) => kRender(d.k, d.v), kPdf: () => kPdf(),
     siaPrev: async () => { const r = await siaBuild(); render(true); if (r) { const el = $('.sia-pv'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
     siaPvClose: () => { (ui.siaPages || []).forEach((u) => URL.revokeObjectURL(u)); ui.siaPages = null; render(true); },
     siaPdf: async () => { const r = await siaBuild(); if (!r) return render(true); siaSt('PDF로 묶는 중'); const blob = await r.m.toPdf(r.res, ME()), U = D.unit || {};
@@ -901,6 +949,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
   };
   document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (!el || e.target.closest('input,select,textarea,a')) return; A[el.dataset.a](el.dataset, el); });
   document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('div[data-a][tabindex]')) { e.preventDefault(); A[e.target.dataset.a](e.target.dataset, e.target); } if (e.key === 'Escape') { if (ui.photo) A.pvClose(); else if (ui.sheet) A.close(); } });
+  document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && t.dataset.fb) t.classList.add('none'); }, true); // 제안서 기본 렌더가 아직 없을 때
   document.addEventListener('change', (e) => { const el = e.target.closest('[data-c]'); if (el && Cg[el.dataset.c]) Cg[el.dataset.c](el.dataset, el); });
   document.addEventListener('input', (e) => { if (e.target.id !== 'gq') return; const q = e.target.value.trim(); document.querySelectorAll('#glist .gl').forEach((r) => (r.hidden = !!q && !r.textContent.includes(q))); });
   function gate(msg) {

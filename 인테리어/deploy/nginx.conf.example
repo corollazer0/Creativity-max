@@ -26,6 +26,13 @@ server {
         try_files $uri $uri/ =404;
     }
     # 함께 쓰기(동기화) 서버로 전달. 서버를 띄우지 않으면 앱은 기기별 저장으로 동작한다.
+    location = /api/render {            # 실사 렌더 장면(glb) 업로드만 80MB까지 — 나머지 /api/는 5MB
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header X-Real-IP $remote_addr;
+        client_max_body_size 80m;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
     location /api/ {
         proxy_pass http://127.0.0.1:8787;
         proxy_set_header X-Real-IP $remote_addr;   # 비밀번호 오입력 잠금이 접속자별로 걸리도록

@@ -522,3 +522,20 @@ a.btn { text-decoration: none; }
 .sia-room .chk input:checked + span small.muted { color: var(--mut); }
 .sia-room h4 small, .sia-room label > small { display: inline; margin-left: 4px; }
 .sia-top .chk span small { display: inline; }
+/* 디자인 제안 */
+.kc { margin-top: 6px; } .kc p { line-height: 1.7; } .kc ul { padding-left: 18px; line-height: 1.7; margin: 4px 0 10px; }
+.kc-hero { position: relative; border-radius: var(--r); overflow: hidden; background: var(--sunken); aspect-ratio: 3 / 2; }
+.kc-hero img, .kc-grid img { width: 100%; height: 100%; object-fit: cover; display: block; } .kc img.none { visibility: hidden; }
+.kc-cap { position: absolute; left: 10px; bottom: 10px; background: rgba(25,31,40,.7); color: #fff; padding: 3px 9px; border-radius: 8px; font-size: 12px; }
+.kc-t { margin: 14px 0 2px; font-size: 21px; } .kc-tag { color: var(--ink-2); margin: 0 0 10px; }
+.kc-pal { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0 12px; } .kc-pal span { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); } .kc-pal i { width: 22px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.kc-k { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 12px; } .kc-k > div { background: var(--surface); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); } .kc-k small { display: block; color: var(--mut); font-size: 12px; } .kc-k b { font-size: 15px; }
+.kc-k .bad b { color: var(--bad); } .kc-k .warn b { color: var(--warn); } .kc-k .good b { color: var(--good); }
+.kc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0; } .kc-grid figure { margin: 0; min-width: 0; } 
+.kc-grid figcaption { font-size: 12px; color: var(--ink-2); margin-top: 4px; } .kc .chips .chip { font-size: 12px; }
+@media (min-width: 900px) { .kc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.kc-im { position: relative; aspect-ratio: 3 / 2; border-radius: 10px; overflow: hidden; background: var(--sunken); }
+.kc-im::before { content: '렌더 준비 중'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--mut); }
+.kc-grid .kc-im img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 0; } .kc-grid img.none { visibility: hidden; }
+.kc-pal { overflow-wrap: anywhere; } .kc .seg button { white-space: normal; line-height: 1.25; }
+.kseg button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 52px; line-height: 1.2; } .kseg small { font-size: 11.5px; font-weight: 500; opacity: .85; white-space: nowrap; }

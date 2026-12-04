@@ -98,7 +98,8 @@ export async function build(env, onStep) {
   const short = (s) => String(s || '').split(' (')[0];
   const firstSent = (s) => String(s || '').split(/\.\s|\. ?$/)[0];
   onStep && onStep('사진 불러오는 중');
-  const heroId = (shots.r_living || [])[0] || Object.values(shots).flat()[0], hero = await img(PHS, heroId);
+  const lr = (sim.renders || []).filter((x) => x.room === 'r_living').sort((a, b) => b.at - a.at)[0];
+  const heroId = (lr && lr.photo) || (shots.r_living || [])[0] || Object.values(shots).flat()[0], hero = await img(PHS, heroId);
 
   // ── 1. 표지 ──
   let g = doc.g; doc.sect = '';
@@ -151,7 +152,8 @@ export async function build(env, onStep) {
     doc.add(); doc.sect = r.name; const rs = (sia.rooms || {})[r.id] || {}, bb = C.bbox(r.pts);
     doc.h1(`${r.name}`, `${r.area}㎡ (약 ${py(r.area)}평) · 도면 기준 ${(bb.x1 - bb.x0).toLocaleString()} × ${(bb.y1 - bb.y0).toLocaleString()}mm${r.wet ? ' · 물 쓰는 공간' : ''}`);
     // 3D 장면
-    const ims = (await Promise.all((shots[r.id] || []).slice(0, 2).map((id) => img(PHS, id)))).filter(Boolean);
+    const rend = (sim.renders || []).filter((x) => x.room === r.id).sort((a, b) => b.at - a.at).slice(0, 2).map((x) => x.photo); // 실사 렌더가 있으면 그걸 먼저
+    const ims = (await Promise.all((rend.length ? rend : shots[r.id] || []).slice(0, 2).map((id) => img(PHS, id)))).filter(Boolean);
     // 3D 장면: 찍은 비율(3:2) 그대로
     if (ims.length) { const w = ims.length === 1 ? Math.round(CW * 0.68) : (CW - 12) / 2, h = Math.round(w * (ims[0].height / ims[0].width)); doc.need(h + 24); ims.forEach((im, i) => doc.pic(im, M.l + i * (w + 12), doc.y, w, h, 10)); doc.y += h + 6; g = doc.g; g.font = font(10.5); g.fillStyle = MUT; g.fillText('3D 시안 — 방 안에서 본 모습', M.l, doc.y + 10); doc.y += 22; }
     // 평면(왼쪽)과 공사 내용(오른쪽)
@@ -216,4 +218,69 @@ export async function build(env, onStep) {
 export async function toPdf(res, author) {
   const pages = await Promise.all(res.pages.map(async (p) => ({ jpeg: new Uint8Array(await p.blob.arrayBuffer()), w: p.w, h: p.h })));
   return new Blob([window.PDFW.makePdf(pages, { title: res.title, author: author || '' })], { type: 'application/pdf' });
+}
+
+// ── 디자인 제안서(3안 비교) ──
+async function imgSrc(u) { try { const im = new Image(); im.src = u; await im.decode(); return im; } catch (e) { return null; } }
+const shotImg = async (env, K, key) => { const s = env.kShot(K, key); return s.ph ? img(env.PH, s.ph) : imgSrc(s.src); };
+function swatches(doc, pal, x, y, w) { const g = doc.g, n = pal.length, sw = Math.min(110, (w - (n - 1) * 8) / n);
+  pal.forEach(([name, c], i) => { const xx = x + i * (sw + 8); rr(g, xx, y, sw, 30, 6); g.fillStyle = c; g.fill(); g.strokeStyle = 'rgba(0,0,0,.12)'; g.lineWidth = 1; g.stroke(); g.font = font(9.5, 600); g.fillStyle = INK2; g.fillText(wrap(g, name, sw)[0], xx, y + 44); }); return 52; }
+export async function buildProposal(env, onStep) {
+  const { state, D, E, C, fd, range, K: KS } = env, U = D.unit || {}, today = new Date(), ds = `${today.getFullYear()}.${today.getMonth() + 1}.${today.getDate()}`, sia = state.siaan || {}, contact = (sia.contact || env.ME || '').trim();
+  try { await Promise.race([document.fonts.load(`700 16px "Pretendard Variable"`), new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* 기본 글꼴 */ }
+  const doc = new Doc(`${U.complex || ''} ${U.dong || ''} · 디자인 제안서(3안)`, `${ds} 작성${contact ? ' · 문의 ' + contact : ''} · 렌더 색·질감은 샘플창고 제품 사진 기준 참고용, 실물 샘플로 최종 확인`, (n) => onStep && onStep(`${n}쪽 완성`));
+  const calc = Object.fromEntries(KS.map((K) => [K.id, env.kCalc(K)])), spec = (K, key) => (K.specs.find((r) => r[0] === key) || [])[2] || '-';
+  onStep && onStep('렌더 사진 불러오는 중');
+  const heroes = await Promise.all(KS.map((K) => shotImg(env, K, K.views[0].key)));
+  // 1. 표지
+  let g = doc.g; g.font = font(11.5, 800); g.fillStyle = BRAND; g.fillText('INTERIOR DESIGN PROPOSAL', M.l, doc.y + 10); doc.y += 26;
+  g.font = font(30, 800); g.fillStyle = INK; g.fillText('우리집 디자인 제안서', M.l, doc.y + 30); g.fillText('세 가지 안', M.l, doc.y + 70); doc.y += 88;
+  doc.para([`${U.complex || ''} ${U.dong || ''}`, U.type, U.exclusive && `전용 ${U.exclusive}㎡`, `공사 ${fd(E.d2n(state.buildStart))} ~ ${fd(E.d2n(state.deadline))}`, `이사 ${fd(E.d2n(state.moveDate))}`].filter(Boolean).join(' · '), { size: 12.5, color: INK2, after: 14 });
+  KS.forEach((K, i) => { doc.need(190); const y = doc.y, w = 250; doc.pic(heroes[i], M.l, y, w, 168, 10); g = doc.g; const x = M.l + w + 18, tw = CW - w - 18;
+    g.font = font(17, 800); g.fillStyle = INK; g.fillText(K.title, x, y + 20); doc.y = y + 30; doc.para(K.tagline, { size: 12, x, w: tw, color: INK2, after: 6 });
+    swatches(doc, K.palette, x, doc.y, tw); doc.y += 56; g = doc.g; g.font = font(11.5, 700); g.fillStyle = INK; g.fillText(`예상 ${range(calc[K.id].B2.totalLo, calc[K.id].B2.totalHi)}원 · 완공 ${fd(calc[K.id].S2.end)}`, x, doc.y + 10);
+    doc.y = y + 186; });
+  doc.para('세 안 모두 같은 평면(107동 104타입)에 가구 배치·마감재·조명·욕실·주방까지 정해 두었습니다. 마음에 드는 안을 기준으로, 또는 안별로 공정별 상세 견적을 부탁드립니다. 렌더는 샘플창고 실제 제품 사진으로 만든 재질을 써서 물리 기반 빛 계산(Blender Cycles)으로 만든 참고 이미지입니다.', { size: 12, color: INK2 });
+  // 2. 한눈 비교
+  doc.add(); doc.sect = '3안 비교'; onStep && onStep('비교표');
+  doc.h1('세 안 한눈에 비교', '같은 집, 다른 방향. 금액은 결정 항목 기준 예상 범위(예비비 10% 포함)입니다.');
+  { const y = doc.y, cw = (CW - 110) / 3; g = doc.g; KS.forEach((K, i) => { const x = M.l + 110 + i * cw; g.font = font(13, 800); g.fillStyle = INK; g.fillText(`${K.id}안 ${K.name}`, x, y + 14); swatches(doc, K.palette.slice(0, 4), x, y + 24, cw - 10); }); doc.y = y + 86; }
+  const row = (lab, f) => [{ t: lab, bold: true, color: INK2 }, ...KS.map((K) => f(K))];
+  doc.table([{ t: '항목', w: 0.16 }, ...KS.map((K) => ({ t: `${K.id}안`, w: 0.28 }))], [
+    row('콘셉트', (K) => K.tagline), row('공간 활용', (K) => K.layout[0]), row('바닥', (K) => spec(K, '바닥')), row('벽·천장', (K) => spec(K, '벽·천장')), row('포인트 벽', (K) => spec(K, '포인트 벽')),
+    row('문·몰딩', (K) => `${spec(K, '문·문틀')} / ${spec(K, '몰딩')}`), row('주방', (K) => spec(K, '주방')), row('욕실', (K) => `${spec(K, '욕실')} · ${spec(K, '욕실 도기·수전')}`), row('조명', (K) => spec(K, '조명')),
+    row('에어컨·수납', (K) => `${spec(K, '에어컨')} / ${spec(K, '수납')}`), row('발코니', (K) => spec(K, '발코니·다용도실')),
+    row('예상 비용', (K) => ({ t: `${range(calc[K.id].B2.totalLo, calc[K.id].B2.totalHi)}원`, bold: true })), row('완공 예정', (K) => ({ t: `${fd(calc[K.id].S2.end)} (${calc[K.id].S2.margin >= 0 ? `여유 ${calc[K.id].S2.margin}일` : `${-calc[K.id].S2.margin}일 초과`})`, bold: true })),
+  ], { size: 10.5 });
+  // 3. 안마다
+  for (const [i, K] of KS.entries()) {
+    onStep && onStep(`${K.id}안`);
+    doc.add(); doc.sect = K.title; g = doc.g;
+    g.font = font(11.5, 800); g.fillStyle = BRAND; g.fillText(`${K.id}안`, M.l, doc.y + 10); doc.y += 18; doc.h1(K.title, K.tagline);
+    doc.pic(heroes[i], M.l, doc.y, CW, 400, 12); doc.y += 406; g = doc.g; g.font = font(10.5); g.fillStyle = MUT; g.fillText(K.views[0].label + ' — 실사 렌더', M.l, doc.y + 10); doc.y += 22;
+    doc.y += swatches(doc, K.palette, M.l, doc.y, CW) + 6;
+    doc.para(K.story, { size: 12.5, after: 10 });
+    { const y0 = doc.y, half = (CW - 20) / 2; doc.h2('트렌드 근거', 80); K.trends.forEach((t) => doc.para('· ' + t, { size: 11.5, w: half, after: 1 })); const y1 = doc.y; doc.y = y0;
+      g = doc.g; g.font = font(14.5, 750); g.fillStyle = INK; g.fillText('공간 쓰는 법', M.l + half + 20, doc.y + 15); doc.y += 26; K.layout.forEach((t) => doc.para('· ' + t, { size: 11.5, x: M.l + half + 20, w: half, after: 1 })); doc.y = Math.max(doc.y, y1) + 6; }
+    { const c = calc[K.id]; doc.need(56); g = doc.g; [[`예상 비용(예비비 포함)`, `${range(c.B2.totalLo, c.B2.totalHi)}원`], ['완공 예정', `${fd(c.S2.end)} · ${c.S2.margin >= 0 ? `기한까지 여유 ${c.S2.margin}일` : `${-c.S2.margin}일 초과`}`]].forEach(([k, v], j) => { const x = M.l + j * (CW / 2 + 5), w = CW / 2 - 5; rr(g, x, doc.y, w, 48, 10); g.fillStyle = SOFT; g.fill(); g.font = font(10.5, 600); g.fillStyle = MUT; g.fillText(k, x + 12, doc.y + 18); g.font = font(14, 800); g.fillStyle = INK; g.fillText(v, x + 12, doc.y + 38); }); doc.y += 58; }
+    // 렌더 모음
+    doc.add(); doc.sect = K.title; doc.h1(`${K.id}안 장면`, '방마다 물리 기반 빛 계산으로 만든 렌더입니다. 바닥·벽·필름은 실제 제품 사진에서 만든 재질, 타일은 사양(크기·색·광택) 기준입니다.');
+    const rest = K.views.slice(1), ims = await Promise.all(rest.map((v) => shotImg(env, K, v.key))), w2 = (CW - 14) / 2, h2 = Math.round(w2 * 2 / 3);
+    rest.forEach((v, j) => { if (j % 2 === 0) doc.need(h2 + 30); const x = M.l + (j % 2) * (w2 + 14), y = doc.y; doc.pic(ims[j], x, y, w2, h2, 10); g = doc.g; g.font = font(10.5, 600); g.fillStyle = INK2; g.fillText(v.label, x, y + h2 + 14); if (j % 2 === 1 || j === rest.length - 1) doc.y += h2 + 26; });
+    // 사양·제품·배치
+    doc.add(); doc.sect = K.title; doc.h1(`${K.id}안 결정·사양`, '결정이 필요한 항목 전부입니다. 제품 품번은 샘플창고 기준이고, 타일·도기·수전은 사양으로 적었으니 업체 샘플로 골라 주세요.');
+    doc.table([{ t: '항목', w: 0.17 }, { t: '선택', w: 0.2 }, { t: '사양·제품', w: 0.63 }], K.specs.map(([a, b, c]) => [{ t: a, bold: true }, b || '-', c]), { size: 10.5 });
+    doc.h2('가구 배치', 330);
+    { const items = K.items.map((it, j) => Object.assign({ id: K.id + j }, it)), pcs = C.wallPieces(D.rooms, D.openings, 2300), DOORS = C.doors(D.rooms, D.openings), ext = C.bbox(D.rooms.flatMap((r) => r.pts).concat(DOORS.flatMap((d) => d.zone)));
+      const avail = Math.min(320, doc.bottom - doc.y - 10), k = Math.min(CW / (ext.x1 - ext.x0), avail / (ext.y1 - ext.y0)), ox = M.l + (CW - (ext.x1 - ext.x0) * k) / 2, oy = doc.y;
+      g = doc.g; g.save(); drawPlan(g, { C, rooms: D.rooms, openings: D.openings, pieces: pcs, doors: DOORS, items, bx: ext, k, ox, oy, detail: 'full', font: 8 }); g.restore(); doc.y = oy + (ext.y1 - ext.y0) * k + 10; }
+  }
+  // 4. 요청
+  doc.add(); doc.sect = '업체에 요청드리는 것'; onStep && onStep('요청 사항');
+  doc.h1('업체에 요청드리는 것', '아래 순서로 견적과 의견을 받고 싶습니다. 답을 적을 줄을 남겨 두었습니다.');
+  ['세 안 각각(또는 추천하시는 한 안) 기준으로 공정별 상세 견적(항목·수량·단가)을 부탁드립니다.', '안마다 공사 기간과 착공 ' + fd(E.d2n(state.buildStart)) + ' · 완공 ' + fd(E.d2n(state.deadline)) + ' 일정이 가능한지 알려 주세요.', '적힌 제품(품번)으로 시공할 때와 같은 급 대체품을 쓸 때의 차이, 대체 시에는 미리 협의 부탁드립니다.',
+    '타일·도기·수전·조명은 사양을 적었습니다. 추천 제품과 샘플을 보여 주세요.', '렌더의 색·질감은 참고용입니다. 바닥·벽지·필름은 실물 샘플로 최종 확인하겠습니다.', '예산을 줄이거나 공기를 당길 수 있는 대안(예: B안 문 필름 리폼, 조명 단순화)도 제안해 주세요.', '하자 보수 기간·범위, 추가 공사 합의 방식(서면), 대금 지급 단계를 견적서에 함께 적어 주세요.']
+    .forEach((t, i) => { doc.need(70); g = doc.g; g.font = font(11, 800); g.fillStyle = BRAND; g.fillText(`${i + 1}`, M.l, doc.y + 15); doc.para(t, { size: 12.5, x: M.l + 22, w: CW - 22, weight: 650, after: 0 }); for (let j = 0; j < 2; j++) { g = doc.g; g.fillStyle = '#d5dae0'; g.fillRect(M.l + 22, doc.y + 20, CW - 22, 0.8); doc.y += 24; } doc.y += 8; });
+  const pages = await doc.done(); onStep && onStep('PDF로 묶는 중');
+  return { pages, title: `${U.complex || ''} ${U.dong || ''} 디자인 제안서(3안)` };
 }
