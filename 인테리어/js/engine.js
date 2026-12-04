@@ -159,8 +159,38 @@
       const f = { id: 'fee', label: '턴키 업체 관리비·이윤', opt: '공사비의 약 15~25%', lo: Math.round(lo * 0.15), hi: Math.round(hi * 0.25) };
       lines.push(f); lo += f.lo; hi += f.hi;
     }
+    // 직접 추가한 공사·구입 항목(만원): 내가 직접 알아본 값이라 턴키 관리비는 붙이지 않는다. 한쪽만 적으면 같은 값으로 본다.
+    (state.extras || []).forEach((x) => { const a = Math.max(0, +x.lo || 0), b = Math.max(0, +x.hi || 0), lo2 = Math.min(a || b, b || a), hi2 = Math.max(a, b);
+      if (hi2) { lines.push({ id: x.id, label: x.label, opt: x.note || '직접 추가', lo: lo2, hi: hi2, extra: true }); lo += lo2; hi += hi2; } });
     const reserve = [Math.round(lo * 0.1), Math.round(hi * 0.1)];
     return { lines, lo, hi, reserve, totalLo: lo + reserve[0], totalHi: hi + reserve[1] };
+  }
+
+  // WBS(작업 분류 체계): 단계 → 공정 묶음 → 공정 → (자재·결정 등 딸린 항목). 진척률은 기간 가중 평균.
+  // groups: DATA.groups(순서대로), items: {공정id: [{name, sub, status, due}]} 공정 아래에 붙일 항목
+  function wbs(sch, groups, items, today) {
+    const prog = (t) => { if (t.status === 'done') return 1; if (t.status !== 'doing' || today == null) return 0;
+      const k = (sch.cal.diff(t.es - 1, Math.min(today, t.ef), 'all') ) / Math.max(1, t.ef - t.es + 1); return Math.max(0.1, Math.min(0.9, k)); };
+    const leaf = (t, no) => ({ kind: 'task', id: t.id, no, name: t.name, es: t.es, ef: t.ef, dur: t.dur, prog: prog(t), status: t.status, critical: t.critical, float: t.float, grp: t.grp,
+      kids: (items[t.id] || []).map((x, i) => Object.assign({ kind: 'item', no: `${no}.${String.fromCharCode(97 + i)}` }, x)) });
+    const roll = (n) => { const ts = n.kids; if (!ts.length) return n; const w = ts.reduce((a, k) => a + Math.max(1, k.dur || 1), 0);
+      n.es = Math.min(...ts.map((k) => k.es)); n.ef = Math.max(...ts.map((k) => k.ef)); n.dur = sch.cal.diff(n.es - 1, n.ef, 'all');
+      n.prog = ts.reduce((a, k) => a + k.prog * Math.max(1, k.dur || 1), 0) / w; n.status = ts.every((k) => k.status === 'done') ? 'done' : ts.some((k) => k.status !== 'todo') ? 'doing' : 'todo';
+      n.critical = ts.some((k) => k.critical); n.float = Math.min(...ts.map((k) => k.float)); n.count = ts.reduce((a, k) => a + (k.count || 1), 0); return n; };
+    const byEs = (a, b) => a.es - b.es || a.ef - b.ef;
+    const phase = (no, name, list, grouped) => {
+      if (!grouped) return roll({ kind: 'phase', id: 'ph' + no, no: String(no), name, kids: list.sort(byEs).map((t, i) => leaf(t, `${no}.${i + 1}`)) });
+      const gs = Object.keys(groups).filter((g) => list.some((t) => t.grp === g));
+      return roll({ kind: 'phase', id: 'ph' + no, no: String(no), name, kids: gs.map((g, gi) => roll({ kind: 'group', id: 'g_' + g, no: `${no}.${gi + 1}`, name: groups[g].label, color: groups[g].color,
+        kids: list.filter((t) => t.grp === g).sort(byEs).map((t, i) => leaf(t, `${no}.${gi + 1}.${i + 1}`)) })) });
+    };
+    const T = sch.tasks, out = [];
+    const pre = T.filter((t) => t.phase === 'prep'), bld = T.filter((t) => t.phase === 'build'), ms = T.filter((t) => t.phase === 'ms');
+    if (pre.length) out.push(phase(out.length + 1, '사전 준비', pre, false));
+    if (bld.length) out.push(phase(out.length + 1, '공사', bld, true));
+    if (ms.length) out.push(phase(out.length + 1, '입주', ms, false));
+    const all = roll({ kind: 'root', kids: out });
+    return { root: all, phases: out };
   }
 
   // 세 방향 병합: base(마지막으로 맞춘 상태)에서 내 변경(l)과 서버 변경(r)을 합친다. 같은 값을 둘 다 바꿨으면 내 것 우선.
@@ -188,6 +218,6 @@
     return l;
   }
 
-  const api = { merge3, d2n, n2d, dow, mkCal, choices, buildTasks, schedule, impact, related, budget, HOLIDAYS };
+  const api = { merge3, d2n, n2d, dow, mkCal, choices, buildTasks, schedule, impact, related, budget, wbs, HOLIDAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

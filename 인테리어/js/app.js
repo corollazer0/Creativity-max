@@ -40,7 +40,7 @@
 
   // ── 상태 ──
   const fresh = () => ({ v: 1, created: todayStr(), lastExport: '', introDone: false, planStart: todayStr() < '2027-01-11' ? todayStr() : '2027-01-11', buildStart: '2027-01-11', deadline: '2027-02-04', moveDate: '2027-02-05',
-    satWork: true, sunWork: false, budgetCap: 0, contract: 0, decisions: {}, tasks: {}, materials: {}, checks: {}, vendors: [], payments: [], logs: [], customTasks: [], members: [], sim: { items: [], surf: {}, mats: {} } });
+    satWork: true, sunWork: false, budgetCap: 0, contract: 0, decisions: {}, tasks: {}, materials: {}, checks: {}, vendors: [], payments: [], logs: [], customTasks: [], members: [], extras: [], customMats: [], checkAdd: [], sim: { items: [], surf: {}, mats: {} } });
   let mem = null, storageOk = true, shared = false;
   function load() {
     try { const raw = localStorage.getItem(KEY); if (raw) return Object.assign(fresh(), JSON.parse(raw)); } catch (e) { storageOk = false; }
@@ -93,7 +93,8 @@
   const confirmed = (id) => !!(state.decisions[id] && state.decisions[id].ok);
   const dueOf = (d) => { const t = S.byId[d.due] || S.byId.p_scope; return { plan: t.ef, last: t.lf }; };
   const matDue = (m) => { if (m.id === 'm_sash' && S.byId.p_sash_order) return S.byId.p_sash_order.es; const t = S.byId[m.task]; return t ? t.es - m.lead : null; };
-  const mats = () => D.materials.filter((m) => m.when(S.s) && S.byId[m.task]).map((m) => Object.assign({}, m, { due: matDue(m), st: (state.materials[m.id] || {}).st || 'none', memo: (state.materials[m.id] || {}).memo || '' })).sort((a, b) => a.due - b.due);
+  const MST = { none: '미정', picked: '선택 완료', ordered: '발주', arrived: '입고' };
+  const mats = () => D.materials.filter((m) => m.when(S.s) && S.byId[m.task]).concat((state.customMats || []).filter((m) => S.byId[m.task]).map((m) => Object.assign({ custom: true }, m))).map((m) => Object.assign({}, m, { due: matDue(m), st: (state.materials[m.id] || {}).st || 'none', memo: (state.materials[m.id] || {}).memo || '' })).sort((a, b) => a.due - b.due);
   const changes = () => state.logs.filter((l) => l.type === 'change').reduce((a, l) => a + (+l.amount || 0), 0);
   const qLines = () => B.lines.filter((l) => l.id !== 'fee');
   const vTotal = (v) => { const it = Object.values(v.items || {}).reduce((a, x) => a + (+x || 0), 0); return it || v.quote || 0; };
@@ -151,7 +152,7 @@
     if (state.budgetCap && B.totalLo > state.budgetCap) a.push(['bad', `예상 최소 비용(${won(B.totalLo)})이 예산 상한(${won(state.budgetCap)})을 넘습니다.`]);
     else if (state.budgetCap && B.totalHi > state.budgetCap) a.push(['warn', `예상 비용 상단(${won(B.totalHi)})이 예산 상한(${won(state.budgetCap)})을 넘을 수 있습니다.`]);
     const used = Object.keys(state.decisions).length + state.vendors.length + state.logs.length + state.payments.length, since = TODAY() - E.d2n(state.lastExport || state.created || todayStr());
-    if (used >= 3 && since >= 7) a.push(['info', `마지막 백업 후 ${since}일이 지났습니다. 기록은 이 기기에만 있으니 <b>설정 › 내보내기</b>로 백업해 두세요.`]);
+    if (!NET.on && used >= 3 && since >= 7) a.push(['info', `마지막 백업 후 ${since}일이 지났습니다. 기록은 이 기기에만 있으니 <b>설정 › 내보내기</b>로 백업해 두세요.`]);
     if (state.budgetCap && state.contract && state.contract + changes() > state.budgetCap) a.push(['bad', `계약 총액과 추가·변경 합계(${won(state.contract + changes())})가 예산 상한(${won(state.budgetCap)})을 넘었습니다.`]);
     const cf = S.tasks.filter((x) => x.conflict && x.conflict.length);
     if (cf.length) a.push(['warn', `지정한 시작일이 앞 공정과 겹칩니다: ${cf.map((x) => esc(x.name)).join(', ')}`]);
@@ -249,21 +250,63 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
 
   // ── 공정 ──
   function vSchedule() {
-    const tabs = [['gantt', '공정표'], ['graph', '선후행 관계도'], ['list', '목록']];
+    const tabs = [['gantt', '공정표'], ['wbs', 'WBS'], ['graph', '관계도'], ['list', '목록']];
     return `<div class="seg">${tabs.map(([k, l]) => `<button class="${ui.sch === k ? 'on' : ''}" data-a="sch" data-k="${k}">${l}</button>`).join('')}</div>
       <button class="btn wide edit" data-a="go" data-v="align">일정 수정</button>
       <div class="sumline"><span class="${marginCls(S.margin)}">완공 ${fd(S.end)} · ${marginTxt(S.margin)}</span><span>기한 ${fd(S.deadline)}</span>
       <span class="lg"><i class="lg-c"></i>늦어지면 완공이 밀리는 공정</span></div>
-      ${ui.sch === 'gantt' ? gantt() : ui.sch === 'graph' ? graph() : taskList()}
+      ${ui.sch === 'gantt' ? gantt() : ui.sch === 'wbs' ? vWbs() : ui.sch === 'graph' ? graph() : taskList()}
       <h2>도구</h2><div class="card tools"><button data-a="go" data-v="align"><b>일정 수정</b><small>착공·완공일, 공정별 시작일·기간, 안 하는 공정 제외</small><span class="go">›</span></button>
       <button data-a="ics"><b>휴대폰 캘린더에 넣기</b><small>일정과 결정·발주·지급 기한을 전날 알림과 함께 저장</small><span class="go">›</span></button>
+      <button data-a="shareText" data-k="week"><b>이번 주 일정 보내기</b><small>앞으로 7일 할 일·공사 일정을 문자·카톡으로 공유</small><span class="go">›</span></button>
       <button data-a="go" data-v="print"><b>인쇄·공유</b><small>일정표 인쇄, 가족·업체용 보기 전용 링크</small><span class="go">›</span></button></div>`;
   }
+  // ── WBS: 단계 → 공정 묶음 → 공정 → 자재·결정. 진척률은 기간 가중. ──
+  function wbsItems() { const it = {}, t0 = TODAY();
+    mats().forEach((m) => (it[m.task] = it[m.task] || []).push({ name: `자재 · ${m.name}`, sub: `${MST[m.st]} · ${fd(m.due)}까지`, status: m.st === 'arrived' ? 'done' : m.st === 'none' ? 'todo' : 'doing', a: 'go', v: 'materials', warn: m.st === 'none' && m.due - t0 <= 7, es: m.due, ef: m.due }));
+    D.decisions.forEach((d) => { const t = S.byId[d.due] ? d.due : 'p_scope', due = dueOf(d).last; (it[t] = it[t] || []).push({ name: `결정 · ${d.title}`, sub: `${optOf(d).label}${confirmed(d.id) ? '' : ` · 미정, ${fd(due)}까지`}`, status: confirmed(d.id) ? 'done' : 'todo', a: 'openDec', id: d.id, warn: !confirmed(d.id) && due - t0 <= 7, es: due, ef: due }); });
+    return it; }
+  const wbsData = () => E.wbs(S, D.groups, ui.wbsItems ? wbsItems() : {}, TODAY());
+  function vWbs() {
+    const W = wbsData(), root = W.root, closed = ui.wbsClosed || {}, pct = (v) => Math.round((v || 0) * 100), lab = { todo: '예정', doing: '진행 중', done: '완료' };
+    const all = S.tasks.length, nd = S.tasks.filter((t) => t.status === 'done').length, ng = S.tasks.filter((t) => t.status === 'doing').length;
+    const row = (n, depth) => {
+      if (n.kind === 'item') return `<div class="wb item l${depth} ${n.status} ${n.warn ? 'warn' : ''}" data-a="${n.a}" ${n.v ? `data-v="${n.v}"` : ''} ${n.id ? `data-id="${n.id}"` : ''} role="button" tabindex="0"><span class="wb-no">${n.no}</span><span class="wb-n"><b>${esc(n.name)}</b><small>${esc(n.sub)}</small></span><span class="wb-d">${n.es != null ? fd(n.es) : ''}</span><span class="wb-k"></span><span class="wb-p"><span class="st ${n.status}"></span></span></div>`;
+      const t = n.kind === 'task' && S.byId[n.id], kids = n.kids || [], open = n.kind === 'task' ? true : !closed[n.id];
+      const u = t ? state.tasks[t.id] || {} : {}, ck = t && t.check && t.check.length ? ` · 확인 ${(t.check || []).filter((_, i) => u.checks && u.checks[i]).length}/${t.check.length}` : '';
+      const sub = t ? '' : `공정 ${n.count}개 · ${n.status === 'done' ? '완료' : `${pct(n.prog)}% 진행`}${n.critical && n.status !== 'done' ? ' · 핵심 경로 포함' : ''}`;
+      const head = `<div class="wb ${n.kind} l${depth} ${n.status} ${n.critical && n.status !== 'done' ? 'crit' : ''}" data-a="${t ? 'task' : 'wbsT'}" data-id="${n.id}" role="button" tabindex="0">
+        <span class="wb-no">${n.no}</span><span class="wb-n">${t ? '' : `<i class="caret ${open ? 'up' : ''}">›</i>`}${n.color ? `<i class="dot" style="background:${n.color}"></i>` : ''}<b>${esc(n.name)}</b><small>${t ? whoHtml(t) + (t.status === 'done' ? '' : t.critical ? ' · <span class="bad">늦으면 안 됨</span>' : ` · 여유 ${t.float}일`) + ck : sub}</small></span>
+        <span class="wb-d">${fd(n.es)}<br>~${fd(n.ef)}</span><span class="wb-k">${t ? `${n.dur}일` : `${n.dur}일간`}</span>
+        <span class="wb-p"><i class="pb"><i style="width:${pct(n.prog)}%"></i></i><em>${t ? lab[n.status] : pct(n.prog) + '%'}</em></span></div>`;
+      return head + (open ? kids.map((k) => row(k, depth + 1)).join('') : '');
+    };
+    return `<div class="card wbs-sum"><div class="wbs-k"><div><small>전체 진척</small><b>${pct(root.prog)}%</b></div><div><small>완료</small><b>${nd}<em>/${all}</em></b></div><div><small>진행 중</small><b>${ng}</b></div><div><small>완공 예정</small><b class="${marginCls(S.margin)}">${fd(S.end)}</b></div></div>
+      <i class="pb big"><i style="width:${pct(root.prog)}%"></i></i>
+      <div class="btns"><button class="btn small" data-a="wbsAll" data-k="open">모두 펼치기</button><button class="btn small" data-a="wbsAll" data-k="close">묶음만 보기</button><button class="btn small ${ui.wbsItems ? 'on' : ''}" data-a="wbsItems">자재·결정 ${ui.wbsItems ? '숨기기' : '함께 보기'}</button><button class="btn small" data-a="wbsCsv">엑셀(CSV) 저장</button></div></div>
+      <div class="card wbs"><div class="wb hd"><span class="wb-no">번호</span><span class="wb-n">작업</span><span class="wb-d">기간</span><span class="wb-k">일수</span><span class="wb-p">진척</span></div>${W.phases.map((ph) => row(ph, 0)).join('')}</div>
+      <p class="hint">WBS는 전체 일을 단계 → 공정 묶음 → 공정으로 나눈 표입니다. 묶음을 누르면 접고 펼치고, 공정을 누르면 상세가 열립니다. 진척률은 완료한 공정의 기간 비율이고, 진행 중인 공정은 지난 날수만큼 반영합니다. 「자재·결정 함께 보기」를 켜면 공정마다 골라야 할 자재와 결정이 기한과 함께 붙습니다.</p>`;
+  }
+  function wbsCsv() {
+    const W = E.wbs(S, D.groups, wbsItems(), TODAY()), rows = [['WBS', '수준', '이름', '시작', '종료', '일수', '진척률(%)', '상태', '담당', '여유(일)', '핵심 경로']], lab = { todo: '예정', doing: '진행 중', done: '완료' };
+    const walk = (n, lv) => { const t = n.kind === 'task' && S.byId[n.id];
+      rows.push([n.no, { phase: '단계', group: '묶음', task: '공정', item: '항목' }[n.kind], n.name + (n.kind === 'item' && n.sub ? ` (${n.sub})` : ''), n.es != null ? E.n2d(n.es) : '', n.ef != null ? E.n2d(n.ef) : '', n.kind === 'item' ? '' : n.dur, n.kind === 'item' ? '' : Math.round(n.prog * 100), lab[n.status] || '', t ? whoTxt(t) : '', t ? t.float : n.kind === 'item' ? '' : n.float, n.critical ? 'O' : '']);
+      (n.kids || []).forEach((k) => walk(k, lv + 1)); };
+    W.phases.forEach((p) => walk(p, 0));
+    const csv = '\uFEFF' + rows.map((r) => r.map((v) => { const x = String(v ?? ''); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; }).join(',')).join('\r\n');
+    download(`우리집-인테리어-WBS-${todayStr()}.csv`, csv, 'text/csv;charset=utf-8');
+  }
+  // 문자·카톡으로 보낼 글: 이번 주 공사 일정, 남은 하자 목록
+  function shareTextOf(k) { const t = TODAY(), title = '[우리집 인테리어]';
+    if (k === 'week') { const ts = S.tasks.filter((x) => x.status !== 'done' && x.es <= t + 7 && x.ef >= t).sort((a, b) => a.es - b.es);
+      return ts.length ? `${title} ${fd(t)}부터 7일 일정\n` + ts.map((x) => `• ${fd(x.es)}${x.ef > x.es ? '~' + fd(x.ef) : ''} ${x.name}${whoTxt(x) ? ' (' + whoTxt(x) + ')' : ''}${x.status === 'doing' ? ' — 진행 중' : ''}`).join('\n') + `\n완공 예정 ${fd(S.end)} · 이사 ${fd(E.d2n(state.moveDate))}` : ''; }
+    const is = state.logs.filter((l) => l.type === 'issue' && !l.done);
+    return is.length ? `${title} 하자·보수 요청 ${is.length}건 (${fd(t)})\n` + is.map((l, i) => `${i + 1}. ${l.room ? '[' + l.room + '] ' : ''}${l.text.replace(/\s+/g, ' ')}${l.task && S.byId[l.task] ? ' / ' + S.byId[l.task].name : ''}${l.due ? ' / ' + fd(E.d2n(l.due)) + '까지' : ''}`).join('\n') + '\n사진은 따로 보내 드립니다. 확인 부탁드립니다.' : ''; }
   function gantt() {
     const tasks = S.tasks.filter((t) => ui.gRange === 'all' || t.phase !== 'prep');
     const min = Math.min(...tasks.map((t) => t.es), ui.gRange === 'all' ? TODAY() : E.d2n(state.buildStart)) - 1;
     const max = Math.max(...tasks.map((t) => Math.max(t.ef, t.lf)), E.d2n(state.moveDate)) + 1;
-    const n = max - min + 1, dw = 30, rh = 44, nw = 118;
+    const n = max - min + 1, dw = { S: 18, M: 30, L: 46 }[ui.gZoom || 'M'], rh = 44, nw = 118;
     const idx = {}; tasks.forEach((t, i) => (idx[t.id] = i));
     let head = '', bg = '';
     for (let i = 0; i < n; i++) {
@@ -276,7 +319,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       const x = (t.es - min) * dw, w = (t.ef - t.es + 1) * dw, fw = t.status !== 'done' && t.lf > t.ef ? (t.lf - t.ef) * dw : 0;
       return `<div class="g-row ${ui.sel === t.id ? 'sel' : ''}" data-a="task" data-id="${t.id}"><div class="g-name">${esc(t.name)}</div>
         <div class="g-track" style="width:${n * dw}px">${fw ? `<i class="g-float" style="left:${x + w}px;width:${fw}px"></i>` : ''}
-        <i class="g-bar ${t.status} ${t.critical ? 'crit' : ''} ${t.float < 0 ? 'neg' : ''}" style="left:${x + 2}px;width:${w - 4}px;background:${D.groups[t.grp].color}">${t.status === 'done' ? '✓' : ''}</i></div></div>`;
+        ${t.phase === 'ms' ? `<i class="g-ms" style="left:${x + w / 2 - 8}px" title="${esc(t.name)}"></i>` : `<i class="g-bar ${t.status} ${t.critical ? 'crit' : ''} ${t.float < 0 ? 'neg' : ''}" style="left:${x + 2}px;width:${w - 4}px;background:${D.groups[t.grp].color}">${t.status === 'done' ? '✓' : ''}</i>`}</div></div>`;
     }).join('');
     let arrows = '';
     tasks.forEach((t) => t.deps.forEach(([d]) => {
@@ -286,8 +329,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       if (!cr && ui.sel !== t.id && ui.sel !== d) return; // 핵심 경로와 선택한 공정의 연결만 그린다
       arrows += `<path class="${cr ? 'crit' : 'selp'}" d="M${x1},${y1} C${x1 + 14},${y1} ${x2 - 14},${y2} ${x2},${y2}"/>`;
     }));
-    return `<div class="seg small"><button class="${ui.gRange === 'build' ? 'on' : ''}" data-a="grange" data-k="build">공사 기간</button><button class="${ui.gRange === 'all' ? 'on' : ''}" data-a="grange" data-k="all">준비 포함 전체</button></div>
-    <div class="gantt" id="gantt" data-min="${min}" data-dw="${dw}" data-nw="${nw}"><div class="g-inner" style="width:${nw + n * dw}px">
+    return `<div class="g-ctl"><div class="seg small"><button class="${ui.gRange === 'build' ? 'on' : ''}" data-a="grange" data-k="build">공사 기간</button><button class="${ui.gRange === 'all' ? 'on' : ''}" data-a="grange" data-k="all">준비 포함 전체</button></div>
+      <div class="g-z"><button class="btn small" data-a="gzoom" data-k="-" aria-label="축소" ${ui.gZoom === 'S' ? 'disabled' : ''}>−</button><button class="btn small" data-a="gzoom" data-k="+" aria-label="확대" ${ui.gZoom === 'L' ? 'disabled' : ''}>+</button><button class="btn small" data-a="gtoday">오늘</button></div></div>
+    <div class="gantt gz-${ui.gZoom || 'M'}" id="gantt" data-min="${min}" data-dw="${dw}" data-nw="${nw}"><div class="g-inner" style="width:${nw + n * dw}px">
       <div class="g-head"><div class="g-name">공정</div><div class="g-days">${head}</div></div>${bg}
       ${vline(TODAY(), 'td', '오늘')}${vline(E.d2n(state.deadline), 'dl', '완공 기한')}
       <div class="g-rows">${rows}<svg class="g-arrows" style="left:${nw}px" width="${n * dw}" height="${tasks.length * rh}">${arrows}</svg></div>
@@ -423,12 +467,16 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <label>계약 총액(만원)<input type="number" data-c="sfield" data-k="contract" value="${state.contract || ''}" placeholder="계약 후 입력"></label></div>
       ${state.contract || chg ? `<div class="tr"><span><b>추가·변경 합계</b><small>일지의 「변경 합의」에 적은 금액</small></span><em>${chg >= 0 ? '+' : '−'}${won(Math.abs(chg))}</em></div><div class="tr total"><span><b>현재 총액</b></span><em>${won(now)}</em></div>` : ''}</div>
       <h2>항목별 예상 (결정 탭 선택 기준)</h2>
-      <div class="card table">${B.lines.map((l) => `<div class="tr"><span><b>${esc(l.label)}</b><small>${esc(l.opt || '')}</small></span><em>${range(l.lo, l.hi)}</em></div>`).join('')}
+      <div class="card table">${(() => { const mx = Math.max(1, ...B.lines.map((l) => l.hi)); return B.lines.slice().sort((a, b) => b.hi + b.lo - a.hi - a.lo).map((l) => `<div class="tr bl-row"><span><b>${esc(l.label)}${l.extra ? ' ' + chip('직접 추가') : ''}</b><small>${esc(l.opt || '')}</small><i class="bl"><i style="left:${(l.lo / mx) * 100}%;width:${Math.max(1.5, ((l.hi - l.lo) / mx) * 100)}%"></i><i class="lo" style="width:${(l.lo / mx) * 100}%"></i></i></span><em>${range(l.lo, l.hi)}</em>${l.extra && !shared ? `<button class="x" aria-label="삭제" data-a="del" data-l="extras" data-id="${l.id}">✕</button>` : ''}</div>`).join(''); })()}
         <div class="tr"><span><b>예비비 10%</b><small>철거 후 발견되는 추가 공사 대비 — 구축은 거의 반드시 씁니다</small></span><em>${range(B.reserve[0], B.reserve[1])}</em></div>
         <div class="tr total"><span><b>합계</b></span><em>${range(B.totalLo, B.totalHi)}</em></div></div>
-      <p class="hint">금액은 수도권 31평 기준의 대략적인 시세 범위입니다. 실제 견적을 받으면 「업체」 탭에 기록해 비교하고, 계약 후에는 계약 총액을 기준으로 관리하세요.</p>
+      ${shared ? '' : `<div class="card"><h3>공사·구입 항목 추가</h3><form data-f="addExtra" class="form2"><label class="full">항목<input name="label" required maxlength="40" placeholder="예: 커튼·블라인드, 가전 교체, 줄눈 시공"></label>
+        <label>최소(만원)<input name="lo" type="number" inputmode="numeric" min="0"></label><label>최대(만원)<input name="hi" type="number" inputmode="numeric" min="0"></label><label class="full">메모<input name="note" maxlength="60" placeholder="견적처, 포함 내용"></label><button class="btn primary full">추가</button></form>
+        <small class="muted">결정 목록에 없는 공사나 따로 사는 물건을 넣으면 예상 합계·예비비에 함께 계산되고, 업체 견적 비교표에도 나옵니다.</small></div>`}
+      <p class="hint">금액은 수도권 31평 기준의 대략적인 시세 범위입니다. 막대의 진한 부분은 최소, 옅은 부분은 최대까지의 폭입니다. 실제 견적을 받으면 「업체」 탭에 기록해 비교하고, 계약 후에는 계약 총액을 기준으로 관리하세요.</p>
       <h2>대금 지급 ${plan ? `(계획 ${won(plan)} / 지급 ${won(paid)})` : ''}</h2>
-      <div class="card list">${state.payments.length ? state.payments.slice().sort((a, b) => (a.date > b.date ? 1 : -1)).map((p) => `<div class="row"><label class="chk"><input type="checkbox" data-c="paid" data-id="${p.id}" ${p.paid ? 'checked' : ''}><span><b>${esc(p.label)}</b><small>${esc(p.date)} · ${won(p.amount)}원${by(p)}</small></span></label><button class="x" aria-label="삭제" data-a="del" data-l="payments" data-id="${p.id}">✕</button></div>`).join('') : '<p class="empty">지급 내역이 없습니다.</p>'}
+      <div class="card list">${state.payments.length ? state.payments.slice().sort((a, b) => (a.date > b.date ? 1 : -1)).map((p) => ui.edit === p.id ? `<form data-f="editPay" class="form2 edit-f"><input type="hidden" name="id" value="${p.id}"><label>날짜<input type="date" name="date" value="${esc(p.date)}" required></label><label>금액(만원)<input type="number" name="amount" value="${p.amount}" required></label><label class="full">내용<input name="label" value="${esc(p.label)}" required></label><div class="btns full"><button class="btn primary">저장</button><button type="button" class="btn" data-a="edit" data-id="">취소</button></div></form>`
+        : `<div class="row"><label class="chk"><input type="checkbox" data-c="paid" data-id="${p.id}" ${p.paid ? 'checked' : ''}><span><b>${esc(p.label)}</b><small>${esc(p.date)} · ${won(p.amount)}원${by(p)}</small></span></label>${shared ? '' : `<button class="x" aria-label="고치기" data-a="edit" data-id="${p.id}">✎</button><button class="x" aria-label="삭제" data-a="del" data-l="payments" data-id="${p.id}">✕</button>`}</div>`).join('') : '<p class="empty">지급 내역이 없습니다.</p>'}
       <form data-f="addPay" class="form2"><label>날짜<input type="date" name="date" value="${todayStr()}" required></label><label>금액(만원)<input type="number" name="amount" required></label><label class="full">내용<input name="label" placeholder="예: 계약금, 타일 자재비, 추가 공사" required></label><button class="btn primary full">추가</button></form>
       ${state.contract ? '<button class="btn wide" data-a="payPlan">계약 총액으로 표준 지급 일정 만들기 (10/40/40/10)</button>' : ''}</div>
       <p class="hint">잔금(10% 이상)은 반드시 최종 점검·하자 보수가 끝난 뒤에 지급하세요. 공사 진행보다 돈이 먼저 나가면 협상력이 사라집니다. 추가 공사비는 합의 즉시 여기에 기록하세요.</p>`;
@@ -438,19 +486,25 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
   function vMaterials() {
     const st = [['none', '미정'], ['picked', '선택 완료'], ['ordered', '발주'], ['arrived', '입고']];
     return `<p class="hint">결정한 공사 범위에 필요한 자재·사양 목록입니다. 기한은 해당 공정 시작일에서 제작·배송 기간을 거꾸로 계산한 날짜입니다. 턴키라면 업체가 발주하지만 <b>선택은 내가</b> 기한 안에 해 줘야 합니다.</p>
-      ${mats().map((m) => `<div class="card mat ${m.st}"><div class="row-main"><b>${esc(m.name)}</b>${chip(`~${fd(m.due)}`, m.st === 'none' && m.due - TODAY() <= 7 ? 'bad' : 'todo')}</div>
+      ${mats().map((m) => `<div class="card mat ${m.st}"><div class="row-main"><b>${esc(m.name)}${m.custom ? ' ' + chip('직접 추가') : ''}</b>${chip(`~${fd(m.due)}`, m.st === 'none' && m.due - TODAY() <= 7 ? 'bad' : 'todo')}${m.custom && !shared ? `<button class="x" aria-label="삭제" data-a="del" data-l="customMats" data-id="${m.id}">✕</button>` : ''}</div>
         <small>${esc(m.spec)}</small><small class="muted">사용 공정: ${esc(S.byId[m.task].name)} (${fd(S.byId[m.task].es)})</small>
         <div class="seg small">${st.map(([k, l]) => `<button class="${m.st === k ? 'on' : ''}" data-a="mst" data-id="${m.id}" data-k="${k}">${l}</button>`).join('')}</div>
         <input data-c="mmemo" data-id="${m.id}" value="${esc(m.memo)}" placeholder="메모">
         ${(() => { const it = (state.materials[m.id] || {}).items || [], sum = it.reduce((a, x) => a + (x.qty || 1) * (x.price || 0), 0);
           return `<button class="btn ghost wide vi-t" data-a="mopen" data-id="${m.id}">${ui.mopen === m.id ? '상세 닫기' : `상세 ${it.length}건${sum ? ' · ' + won(sum) + '원' : ''}`}</button>${ui.mopen === m.id ? `${it.map((x) => `<div class="row"><span class="row-main"><b>${esc(x.where || '공통')} · ${esc(x.name)}</b><small>${x.qty ? esc(x.qty) + (x.unit ? esc(x.unit) : '') : ''}${x.price ? ` × ${won(x.price)}원` : ''}${by(x)}</small></span><button class="x" aria-label="삭제" data-a="mdel" data-id="${m.id}" data-i="${x.id}">✕</button></div>`).join('')}
-            <form data-f="addMat" class="form2"><input type="hidden" name="mid" value="${m.id}"><label>위치<input name="where" placeholder="예: 안방, 거실"></label><label>제품·품번·색상<input name="name" required></label><label>수량<input name="qty" type="number" step="any" inputmode="decimal"></label><label>단위<input name="unit" placeholder="㎡, 롤, 개"></label><label class="full">단가(만원)<input name="price" type="number" step="any" inputmode="decimal"></label><button class="btn primary full">추가</button></form>` : ''}`; })()}</div>`).join('')}`;
+            <form data-f="addMat" class="form2"><input type="hidden" name="mid" value="${m.id}"><label>위치<input name="where" placeholder="예: 안방, 거실"></label><label>제품·품번·색상<input name="name" required></label><label>수량<input name="qty" type="number" step="any" inputmode="decimal"></label><label>단위<input name="unit" placeholder="㎡, 롤, 개"></label><label class="full">단가(만원)<input name="price" type="number" step="any" inputmode="decimal"></label><button class="btn primary full">추가</button></form>` : ''}`; })()}</div>`).join('')}
+      ${shared ? '' : `<div class="card"><h3>자재 직접 추가</h3><form data-f="addCMat" class="form2"><label>자재 이름<input name="name" required maxlength="40" placeholder="예: 커튼·블라인드, 식탁등"></label>
+        <label>사용 공정<select name="task">${S.tasks.filter((t) => t.phase === 'build').map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
+        <label>공정 며칠 전까지 정하나요<input name="lead" type="number" inputmode="numeric" min="0" max="60" value="7"></label><label>사양·메모<input name="spec" maxlength="120" placeholder="색상, 크기, 구입처"></label><button class="btn primary full">추가</button></form>
+        <small class="muted">목록에 없는 자재도 넣을 수 있습니다. 기한은 사용 공정 시작일에서 거꾸로 계산되고, 홈 알림·캘린더·WBS에 함께 나옵니다.</small></div>`}`;
   }
 
   // ── 체크리스트 ──
   function vChecklist() {
-    return D.checklists.map((g) => { const c = state.checks[g.id] || {}, n = g.items.filter((_, i) => c[i]).length;
-      return `<h2>${g.title} <small>${n}/${g.items.length}</small></h2><div class="card">${g.items.map((it, i) => `<label class="chk"><input type="checkbox" data-c="check" data-id="${g.id}" data-i="${i}" ${c[i] ? 'checked' : ''}><span>${esc(it)}</span></label>`).join('')}</div>`; }).join('') +
+    return D.checklists.map((g) => { const c = state.checks[g.id] || {}, add = (state.checkAdd || []).filter((x) => x.g === g.id), n = g.items.filter((_, i) => c[i]).length + add.filter((x) => c['c_' + x.id]).length;
+      return `<h2>${g.title} <small>${n}/${g.items.length + add.length}</small></h2><div class="card">${g.items.map((it, i) => `<label class="chk"><input type="checkbox" data-c="check" data-id="${g.id}" data-i="${i}" ${c[i] ? 'checked' : ''}><span>${esc(it)}</span></label>`).join('')}
+        ${add.map((x) => `<div class="chk-row"><label class="chk"><input type="checkbox" data-c="check" data-id="${g.id}" data-i="c_${x.id}" ${c['c_' + x.id] ? 'checked' : ''}><span>${esc(x.text)}<small class="muted">${x.by ? ' · ' + esc(x.by) : ''}</small></span></label>${shared ? '' : `<button class="x" aria-label="삭제" data-a="del" data-l="checkAdd" data-id="${x.id}">✕</button>`}</div>`).join('')}
+        ${shared ? '' : `<form data-f="addCheck" class="inline-add"><input type="hidden" name="g" value="${g.id}"><input name="text" maxlength="100" placeholder="우리 집에 맞는 항목 추가" required><button class="btn small">추가</button></form>`}</div>`; }).join('') +
       '<p class="hint">공정별 검수 항목은 「공정」에서 각 공정을 누르면 나옵니다.</p>';
   }
 
@@ -468,8 +522,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
   function vVendors() {
     const turn = S.s.mode === 'turnkey', lines = qLines();
     return `<p class="hint">${turn ? '3곳 이상에서 같은 조건의 상세 견적을 받아, 업체마다 「항목별 견적」에 옮겨 적으세요. 빠진 항목과 최저가를 한 표로 보여 드립니다.' : '공정별로 팀을 섭외합니다. 뒤 팀에게는 앞 공정 종료일을 꼭 공유하세요. 견적은 해당 항목에만 적으면 됩니다.'}</p>
-      <div class="card list">${state.vendors.length ? state.vendors.map((v) => `<div class="vd ${v.picked ? 'picked' : ''}"><div class="row"><span class="row-main"><b>${esc(v.name)} ${v.picked ? chip('선정', 'done') : ''}</b><small>${esc(v.trade || '')}${v.trade ? ' · ' : ''}${v.by ? esc(v.by) + ' 등록 · ' : ''}${vTotal(v) ? won(vTotal(v)) + '원' : '견적 미정'}${v.phone ? ` · <a href="tel:${esc(v.phone)}">${esc(v.phone)}</a>` : ''}</small>${v.memo ? `<small>${esc(v.memo)}</small>` : ''}</span>
-        <button class="btn small" data-a="vpick" data-id="${v.id}">${v.picked ? '해제' : '선정'}</button><button class="x" aria-label="삭제" data-a="del" data-l="vendors" data-id="${v.id}">✕</button></div>
+      <div class="card list">${state.vendors.length ? state.vendors.map((v) => ui.edit === v.id ? `<form data-f="editVendor" class="form2 edit-f"><input type="hidden" name="id" value="${v.id}"><label>업체명<input name="name" value="${esc(v.name)}" required></label><label>공정/구분<input name="trade" value="${esc(v.trade || '')}"></label>
+        <label>연락처<input name="phone" type="tel" value="${esc(v.phone || '')}"></label><label>총 견적(만원)<input name="quote" type="number" inputmode="numeric" value="${v.quote || ''}"></label><label class="full">메모<input name="memo" value="${esc(v.memo || '')}"></label><div class="btns full"><button class="btn primary">저장</button><button type="button" class="btn" data-a="edit" data-id="">취소</button></div></form>` : `<div class="vd ${v.picked ? 'picked' : ''}"><div class="row"><span class="row-main"><b>${esc(v.name)} ${v.picked ? chip('선정', 'done') : ''}</b><small>${esc(v.trade || '')}${v.trade ? ' · ' : ''}${v.by ? esc(v.by) + ' 등록 · ' : ''}${vTotal(v) ? won(vTotal(v)) + '원' : '견적 미정'}${v.phone ? ` · <a href="tel:${esc(v.phone)}">${esc(v.phone)}</a>` : ''}</small>${v.memo ? `<small>${esc(v.memo)}</small>` : ''}</span>
+        <button class="btn small" data-a="vpick" data-id="${v.id}">${v.picked ? '해제' : '선정'}</button><button class="x" aria-label="고치기" data-a="edit" data-id="${v.id}">✎</button><button class="x" aria-label="삭제" data-a="del" data-l="vendors" data-id="${v.id}">✕</button></div>
         <button class="btn ghost wide vi-t" data-a="vopen" data-id="${v.id}">${ui.vopen === v.id ? '항목별 견적 닫기' : `항목별 견적 ${Object.values(v.items || {}).filter((x) => x > 0).length}/${lines.length} 입력`}</button>
         ${ui.vopen === v.id ? `<div class="form2 vi">${lines.map((l) => `<label>${esc(l.label)}<input type="number" inputmode="numeric" data-c="vitem" data-id="${v.id}" data-k="${l.id}" value="${(v.items || {})[l.id] || ''}" placeholder="만원"></label>`).join('')}</div><small class="muted">견적서에 없는 항목은 비워 두세요. 묶여 있는 항목은 한쪽에 합쳐 적으면 됩니다.</small>` : ''}</div>`).join('') : '<p class="empty">등록된 업체가 없습니다.</p>'}</div>
       ${quoteTable()}
@@ -488,8 +543,12 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       ${ft === 'change' ? '<label class="full">금액(만원, 줄면 음수)<input name="amount" type="number" inputmode="numeric" placeholder="예산의 현재 총액에 반영됩니다"></label>' : ''}
       <button class="btn primary full">기록</button></form></div>
       <div class="seg small">${[['all', '전체'], ['log', '일지'], ['issue', '하자·이슈'], ['change', '변경 합의']].map(([k, l]) => `<button class="${ui.logType === k ? 'on' : ''}" data-a="logType" data-k="${k}">${l}</button>`).join('')}</div>
-      <div class="card list">${list.length ? list.map((l) => `<div class="vd"><div class="row"><label class="chk">${l.type === 'issue' ? `<input type="checkbox" data-c="logDone" data-id="${l.id}" ${l.done ? 'checked' : ''}>` : ''}<span><b>${{ log: '일지', issue: l.done ? '해결됨' : '하자·이슈', change: '변경 합의' }[l.type]} · ${esc(l.date)}${l.amount ? ` · ${l.amount > 0 ? '+' : '−'}${won(Math.abs(l.amount))}원` : ''}${by(l)}</b><small class="pre">${esc(l.text)}</small>
-        ${l.type === 'issue' && (l.room || l.task || l.due) ? `<small class="${late(l) ? 'bad' : ''}">${[l.room, l.task && S.byId[l.task] ? S.byId[l.task].name : '', l.due ? `${fd(E.d2n(l.due))}까지${late(l) ? ' (기한 지남)' : ''}` : ''].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</span></label><button class="x" aria-label="삭제" data-a="del" data-l="logs" data-id="${l.id}">✕</button></div>${photoStrip(l.photos, 'log', l.id)}</div>`).join('') : '<p class="empty">기록이 없습니다.</p>'}</div>
+      ${state.logs.some((l) => l.type === 'issue' && !l.done) ? `<button class="btn wide" data-a="shareText" data-k="issues">남은 하자 ${state.logs.filter((l) => l.type === 'issue' && !l.done).length}건을 업체에 보내기</button>` : ''}
+      <div class="card list">${list.length ? list.map((l) => ui.edit === l.id ? `<form data-f="editLog" class="form2 edit-f"><input type="hidden" name="id" value="${l.id}"><label>날짜<input type="date" name="date" value="${esc(l.date)}"></label>${l.type === 'change' ? `<label>금액(만원)<input name="amount" type="number" inputmode="numeric" value="${l.amount || ''}"></label>` : '<span></span>'}
+        <label class="full">내용<textarea name="text" rows="3" required>${esc(l.text)}</textarea></label>
+        ${l.type === 'issue' ? `<label>위치<select name="room"><option value="">선택</option>${D.rooms.map((r) => `<option ${l.room === r.name ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label><label>관련 공정<select name="task"><option value="">선택</option>${S.tasks.filter((t) => t.phase === 'build').map((t) => `<option value="${t.id}" ${l.task === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label><label class="full">언제까지 고치기로 했나요<input type="date" name="due" value="${esc(l.due || '')}"></label>` : ''}
+        <div class="btns full"><button class="btn primary">저장</button><button type="button" class="btn" data-a="edit" data-id="">취소</button></div></form>` : `<div class="vd"><div class="row"><label class="chk">${l.type === 'issue' ? `<input type="checkbox" data-c="logDone" data-id="${l.id}" ${l.done ? 'checked' : ''}>` : ''}<span><b>${{ log: '일지', issue: l.done ? '해결됨' : '하자·이슈', change: '변경 합의' }[l.type]} · ${esc(l.date)}${l.amount ? ` · ${l.amount > 0 ? '+' : '−'}${won(Math.abs(l.amount))}원` : ''}${by(l)}</b><small class="pre">${esc(l.text)}</small>
+        ${l.type === 'issue' && (l.room || l.task || l.due) ? `<small class="${late(l) ? 'bad' : ''}">${[l.room, l.task && S.byId[l.task] ? S.byId[l.task].name : '', l.due ? `${fd(E.d2n(l.due))}까지${late(l) ? ' (기한 지남)' : ''}` : ''].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</span></label>${shared ? '' : `<button class="x" aria-label="고치기" data-a="edit" data-id="${l.id}">✎</button><button class="x" aria-label="삭제" data-a="del" data-l="logs" data-id="${l.id}">✕</button>`}</div>${photoStrip(l.photos, 'log', l.id)}</div>`).join('') : '<p class="empty">기록이 없습니다.</p>'}</div>
       <p class="hint">하자보수 보증은 보통 입주 후 1년입니다. 이 집은 <b>${fd(wEnd)}</b>까지로 보고, 입주 후 발견한 하자도 사진과 함께 여기에 남겨 업체에 전달하세요. 구두로 합의한 변경은 그날 바로 「변경 합의」로 남기고 문자로도 확인받으세요.</p>`;
   }
 
@@ -562,12 +621,13 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
 
   // ── 인쇄·공유 ──
   function vPrint() {
-    const rows = S.tasks.filter((t) => t.phase !== 'prep');
     return `<div class="btns noprint"><button class="btn primary" data-a="print">인쇄 / PDF로 저장</button><button class="btn" data-a="share">보기 전용 링크 만들기</button></div>
       ${ui.shareUrl ? `<div class="card noprint"><h3>보기 전용 링크</h3><textarea id="shareUrl" readonly rows="3">${esc(ui.shareUrl)}</textarea><div class="btns"><button class="btn primary" data-a="copyShare">주소 복사</button></div><small class="muted">받은 사람은 지금 시점의 내용을 볼 수만 있습니다. 내용이 바뀌면 링크를 다시 만들어 보내세요. 사진은 포함되지 않습니다. 링크를 가진 사람은 누구나 볼 수 있으니 필요한 사람에게만 보내세요.</small></div>` : '<p class="hint noprint">링크를 받은 사람은 설치 없이 같은 화면을 볼 수 있습니다. 새 휴대폰으로 옮길 때도 쓸 수 있습니다.</p>'}
       <div class="card paper"><h3>공사 일정표</h3><small>착공 ${fd(E.d2n(state.buildStart))} · 완공 예정 ${fd(S.end)} · 기한 ${fd(S.deadline)} · 이사 ${fd(E.d2n(state.moveDate))}</small>
-      <table class="pt"><thead><tr><th>공정</th><th>시작</th><th>종료</th><th>기간</th><th>담당</th></tr></thead><tbody>${rows.map((t) => `<tr class="${t.critical ? 'cr' : ''}"><td>${esc(t.name)}</td><td>${fd(t.es)}</td><td>${fd(t.ef)}</td><td>${t.dur}일</td><td>${esc(whoTxt(t))}</td></tr>`).join('')}</tbody></table>
-      <small>굵은 줄은 늦어지면 완공이 밀리는 공정입니다.</small>
+      <table class="pt wbs-pt"><thead><tr><th>WBS</th><th>작업</th><th>시작</th><th>종료</th><th>일수</th><th>진척</th><th>담당</th></tr></thead><tbody>${(() => { const out = [], walk = (n) => { const t = n.kind === 'task' && S.byId[n.id];
+        out.push(`<tr class="${n.kind} ${t && t.critical && t.status !== 'done' ? 'cr' : ''}"><td>${n.no}</td><td>${esc(n.name)}</td><td>${fd(n.es)}</td><td>${fd(n.ef)}</td><td>${n.dur}일</td><td>${n.status === 'done' ? '완료' : Math.round(n.prog * 100) + '%'}</td><td>${t ? esc(whoTxt(t)) : ''}</td></tr>`); (n.kids || []).forEach(walk); };
+        E.wbs(S, D.groups, {}, TODAY()).phases.forEach(walk); return out.join(''); })()}</tbody></table>
+      <small>굵은 줄은 늦어지면 완공이 밀리는 공정, 회색 줄은 단계·공정 묶음(하위 공정의 합)입니다.</small>
       <h3>결정 사항</h3><table class="pt"><tbody>${D.decisions.map((d) => `<tr><td>${esc(d.title)}</td><td>${esc(optOf(d).label)}</td><td>${confirmed(d.id) ? '결정' : '미정'}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function ics() {
@@ -598,7 +658,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <div class="card"><h3>포인트 색</h3><div class="sw">${[['blue', '블루', '#1B64DA'], ['mono', '모노', '#191F28'], ['green', '그린', '#0A7A5A']].map(([k, l, col]) => `<button class="${(state.accent || 'blue') === k ? 'on' : ''}" data-a="accent" data-k="${k}"><i style="background:${col}"></i>${l}</button>`).join('')}</div></div>
       <div class="card"><h3>공정 직접 추가</h3><form data-f="addCustom" class="form2"><label>이름<input name="name" required placeholder="예: 커튼·블라인드 설치"></label><label>기간(일)<input name="dur" type="number" min="1" value="1"></label>
       <label class="full">이 공정이 끝난 뒤에 시작<select name="dep">${opts}</select></label><button class="btn primary full">추가</button></form></div>
-      <div class="card"><h3>데이터</h3><p class="muted">모든 내용은 이 기기의 브라우저에만 저장됩니다. 백업 파일에는 사진도 들어갑니다. 가족·업체에게 보여 주려면 공정 › 도구 › 인쇄·공유의 보기 전용 링크를 쓰세요.</p>
+      <div class="card"><h3>데이터</h3><p class="muted">${NET.on ? '기록은 서버에 저장되어 함께 쓰는 사람과 공유되고, 서버가 날짜별로 자동 보관합니다. 내 기기에도 파일로 받아 두려면 내보내기를 쓰세요.' : '모든 내용은 이 기기의 브라우저에만 저장됩니다.'} 백업 파일에는 사진도 들어갑니다. 가족·업체에게 보여 주려면 공정 › 도구 › 인쇄·공유의 보기 전용 링크를 쓰세요.</p>
       <div class="btns"><button class="btn primary" data-a="export">내보내기(백업)</button><label class="btn">가져오기<input type="file" accept=".json,application/json" data-c="import" hidden></label><button class="btn danger" data-a="reset">전체 초기화</button></div></div>`;
   }
 
@@ -622,9 +682,9 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     $('#topTitle').textContent = ui.view === 'home' ? '우리집 인테리어' : VIEWS[tool ? 'schedule' : sub ? 'more' : ui.view][0];
     $('#topInfo').innerHTML = `<span class="pill ${marginCls(S.margin)}">완공 ${fd(S.end)} · ${marginTxt(S.margin)}</span>`;
     $('#sheet').innerHTML = ui.sheet ? `<div class="sheet-bg" data-a="close"></div><div class="sheet-in"><i class="grab"></i>${sheetTask(ui.sheet)}</div>` : '';
-    $('#viewer').innerHTML = ui.photo ? `<div class="pv"><img data-ph="${ui.photo.p}" alt="사진"><div class="pv-b">${shared ? '' : '<button class="btn danger" data-a="pvDel">삭제</button>'}<button class="btn" data-a="pvClose">닫기</button></div></div>` : '';
+    $('#viewer').innerHTML = ui.copyText ? `<div class="pv"><div class="card copybox"><h3>아래 글을 길게 눌러 복사하세요</h3><textarea readonly rows="10">${esc(ui.copyText)}</textarea><button class="btn primary wide" data-a="copyClose">닫기</button></div></div>` : ui.photo ? `<div class="pv"><img data-ph="${ui.photo.p}" alt="사진"><div class="pv-b">${shared ? '' : '<button class="btn danger" data-a="pvDel">삭제</button>'}<button class="btn" data-a="pvClose">닫기</button></div></div>` : '';
     document.querySelectorAll('img[data-ph]').forEach((im) => PH.url(im.dataset.ph).then((u) => { if (u) im.src = u; }).catch(() => {}));
-    document.body.classList.toggle('modal', !!ui.sheet || !!ui.photo);
+    document.body.classList.toggle('modal', !!ui.sheet || !!ui.photo || !!ui.copyText);
     if (ui.sheet && keep) $('#sheet .sheet-in').scrollTop = shTop;
     simSync();
     const g2 = $('#gantt');
@@ -658,6 +718,19 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     gfilter: (d) => { ui.gFilter = d.k; render(); },
     gfit: () => { ui.gFit = !ui.gFit; render(); },
     gsel: (d) => { ui.sel = d.id || null; render(); },
+    wbsT: (d) => { ui.wbsClosed = ui.wbsClosed || {}; ui.wbsClosed[d.id] = !ui.wbsClosed[d.id]; render(true); },
+    wbsAll: (d) => { ui.wbsClosed = {}; if (d.k === 'close') wbsData().phases.forEach((p) => { if (!(p.kids || []).some((g) => g.kind === 'group')) ui.wbsClosed[p.id] = true; (p.kids || []).forEach((g) => { if (g.kind === 'group') ui.wbsClosed[g.id] = true; }); }); render(true); },
+    wbsItems: () => { ui.wbsItems = !ui.wbsItems; render(true); },
+    wbsCsv: () => { wbsCsv(); toast('엑셀에서 열 수 있는 CSV 파일을 내려받았습니다'); },
+    gzoom: (d) => { const g = $('#gantt'), Z = ['S', 'M', 'L'], i = Z.indexOf(ui.gZoom || 'M'), j = Math.max(0, Math.min(2, i + (d.k === '+' ? 1 : -1))); if (!g || i === j) return;
+      const nw = +g.dataset.nw, c = +g.dataset.min + (g.scrollLeft + (g.clientWidth - nw) / 2) / +g.dataset.dw; ui.gZoom = Z[j]; render(true);
+      const g2 = $('#gantt'); if (g2) { g2.scrollLeft = Math.max(0, (c - +g2.dataset.min) * +g2.dataset.dw - (g2.clientWidth - nw) / 2); ui.scroll.gantt = g2.scrollLeft; } },
+    gtoday: () => { const g = $('#gantt'); if (g) g.scrollTo({ left: Math.max(0, (TODAY() - +g.dataset.min - 2) * +g.dataset.dw), behavior: 'smooth' }); },
+    shareText: async (d) => { const txt = shareTextOf(d.k); if (!txt) return toast(d.k === 'week' ? '앞으로 7일 안에 잡힌 일정이 없습니다' : '남은 하자가 없습니다');
+      if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(txt); toast('글을 복사했습니다. 문자·카톡에 붙여 넣으세요'); } catch (e) { ui.copyText = txt; render(true); } },
+    copyClose: () => { ui.copyText = ''; render(true); },
+    edit: (d) => { ui.edit = d.id || null; render(true); },
     sim: (d) => { ui.sim = +d.n; render(true); },
     task: (d) => { ui.sheet = d.id; ui.sel = d.id; render(); $('#sheet .sheet-in').scrollTop = 0; },
     close: () => { ui.sheet = null; render(); },
@@ -667,7 +740,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     undo: () => { if (undoSnap) { state = JSON.parse(undoSnap); undoSnap = null; save(); render(); toast('되돌렸습니다'); } },
     cycle: (d) => { const nx = { todo: 'doing', doing: 'done', done: 'todo' }[(state.tasks[d.id] || {}).status || 'todo']; A.status({ id: d.id, k: nx }); toast(`${S.byId[d.id].name}: ${{ todo: '예정', doing: '진행 중', done: '완료' }[nx]}`); },
     status: (d) => mutate(() => { const u = tu(d.id); u.status = d.k; u.by = ME(); act(`${S.byId[d.id].name}: ${{ todo: '예정', doing: '진행 중', done: '완료' }[d.k]}`); if (d.k === 'doing' && !u.actualStart) u.actualStart = todayStr(); if (d.k === 'done' && !u.actualEnd) u.actualEnd = todayStr(); if (d.k === 'todo') { delete u.actualStart; delete u.actualEnd; } if (d.k === 'doing') delete u.actualEnd; }),
-    mst: (d) => mutate(() => { (state.materials[d.id] = state.materials[d.id] || {}).st = d.k; act(`자재 ${D.materials.find((m) => m.id === d.id).name}: ${{ none: '미정', picked: '선택 완료', ordered: '발주', arrived: '입고' }[d.k]}`); }),
+    mst: (d) => mutate(() => { (state.materials[d.id] = state.materials[d.id] || {}).st = d.k; act(`자재 ${(mats().find((m) => m.id === d.id) || {}).name || ''}: ${MST[d.k]}`); }),
     mopen: (d) => { ui.mopen = ui.mopen === d.id ? null : d.id; render(true); },
     mdel: (d) => mutate(() => { const m = state.materials[d.id]; m.items = m.items.filter((x) => x.id !== d.i); }),
     survey: (d) => mutate(() => { (state.survey = state.survey || {})[d.k] = d.o; }),
@@ -741,6 +814,13 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     bulkAssign: (f) => { const m = (state.members || []).find((x) => x.id === f.m); if (!m) return; const flt = ui.aFilter || 'person';
       const list = S.tasks.filter((t) => (flt === 'all' || personal(t)) && unassigned(t)); list.forEach((t) => (tu(t.id).owner = m.id)); act(`담당 일괄 지정: ${list.length}건 → ${m.name}`); toast(`${list.length}건을 ${m.name}님에게 맡겼습니다`); },
     addCustom: (f) => state.customTasks.push({ id: uid(), name: f.name, dur: Math.max(1, +f.dur || 1), deps: [f.dep] }),
+    addExtra: (f) => { const lo = Math.max(0, +f.lo || 0), hi = Math.max(0, +f.hi || 0); if (!lo && !hi) return toast('금액을 적어 주세요');
+      (state.extras = state.extras || []).push({ id: uid(), label: f.label.trim().slice(0, 40), lo: Math.min(lo || hi, hi || lo), hi: Math.max(lo, hi), note: (f.note || '').trim().slice(0, 60), by: ME() }); act(`예산 항목 추가: ${f.label}`); },
+    addCMat: (f) => { (state.customMats = state.customMats || []).push({ id: uid(), name: f.name.trim().slice(0, 40), spec: (f.spec || '').trim().slice(0, 120), task: f.task, lead: Math.max(0, Math.min(60, +f.lead || 0)), by: ME() }); act(`자재 추가: ${f.name}`); },
+    addCheck: (f) => { const t = (f.text || '').trim().slice(0, 100); if (t) (state.checkAdd = state.checkAdd || []).push({ id: uid(), g: f.g, text: t, by: ME() }); },
+    editVendor: (f) => { const v = state.vendors.find((x) => x.id === f.id); if (v) Object.assign(v, { name: f.name.trim() || v.name, trade: f.trade, phone: f.phone, quote: +f.quote || 0, memo: f.memo }); ui.edit = null; },
+    editLog: (f) => { const l = state.logs.find((x) => x.id === f.id); if (!l) return; Object.assign(l, { date: f.date || l.date, text: f.text.trim() || l.text }); if (l.type === 'change') l.amount = +f.amount || 0; if (l.type === 'issue') Object.assign(l, { room: f.room || '', task: f.task || '', due: f.due || '' }); ui.edit = null; },
+    editPay: (f) => { const p = state.payments.find((x) => x.id === f.id); if (p) Object.assign(p, { date: f.date || p.date, label: f.label.trim() || p.label, amount: +f.amount || 0 }); ui.edit = null; },
   };
   document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (!el || e.target.closest('input,select,textarea,a')) return; A[el.dataset.a](el.dataset, el); });
   document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('div[data-a][tabindex]')) { e.preventDefault(); A[e.target.dataset.a](e.target.dataset, e.target); } if (e.key === 'Escape') { if (ui.photo) A.pvClose(); else if (ui.sheet) A.close(); } });

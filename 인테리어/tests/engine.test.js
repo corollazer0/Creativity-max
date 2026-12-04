@@ -61,4 +61,17 @@ const om = M(ob, oa, oc);
 assert.deepStrictEqual(om.members.map((m) => m.id).sort(), ['m1', 'm2', 'm3'], '구성원 추가 병합');
 assert.strictEqual(om.tasks.p_move.owner, 'm2'); assert.strictEqual(om.tasks.p_notice.owner, 'm3');
 assert.deepStrictEqual(M({}, { members: [{ id: 'm1', name: 'A' }] }, { members: [{ id: 'm2', name: 'B' }] }).members.length, 2, '처음 만든 목록끼리도 병합');
+
+// WBS: 모든 공정이 정확히 한 번, 묶음은 하위의 처음~끝, 진척률은 기간 가중
+{ const st = base(); st.tasks = { b_demo: { status: 'done' }, p_scope: { status: 'done' } }; const sc = E.schedule(st, DATA, null, E.d2n('2027-01-12'));
+  const W = E.wbs(sc, DATA.groups, { b_tile: [{ name: '자재 · 타일', status: 'todo' }] }, E.d2n('2027-01-12')), seen = [];
+  const walk = (n) => { if (n.kind === 'task') seen.push(n.id); if (n.kids && n.kids.length && n.kind !== 'task') { assert.strictEqual(n.es, Math.min(...n.kids.map((k) => k.es)), n.no); assert.strictEqual(n.ef, Math.max(...n.kids.map((k) => k.ef)), n.no); assert(n.prog >= 0 && n.prog <= 1); } (n.kids || []).forEach(walk); };
+  walk(W.root); assert.deepStrictEqual(seen.slice().sort(), sc.tasks.map((t) => t.id).sort(), 'WBS에 모든 공정이 한 번씩');
+  assert.deepStrictEqual(W.phases.map((p) => p.name), ['사전 준비', '공사', '입주']); assert(W.phases[1].kids.every((g) => g.kind === 'group' && /^2\.\d+$/.test(g.no)));
+  const demo = W.phases[1].kids.flatMap((g) => g.kids).find((t) => t.id === 'b_demo'); assert.strictEqual(demo.prog, 1); assert(/^2\.\d+\.\d+$/.test(demo.no));
+  const tile = W.phases[1].kids.flatMap((g) => g.kids).find((t) => t.id === 'b_tile'); assert.strictEqual(tile.kids[0].kind, 'item'); assert(tile.kids[0].no.endsWith('.a'));
+  assert(W.root.prog > 0 && W.root.prog < 1 && W.root.status === 'doing'); }
+// 직접 추가한 예산 항목은 합계와 예비비에 들어간다(한쪽만 적으면 같은 값)
+{ const st = base(), b0 = E.budget(st, DATA); st.extras = [{ id: 'e1', label: '중문', lo: 150, hi: 200 }, { id: 'e2', label: '커튼', hi: 80 }, { id: 'e3', label: '빈 값' }];
+  const b1 = E.budget(st, DATA); assert.strictEqual(b1.lo - b0.lo, 230); assert.strictEqual(b1.hi - b0.hi, 280); assert.strictEqual(b1.lines.filter((l) => l.extra).length, 2); }
 console.log('OK');
