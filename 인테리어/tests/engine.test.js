@@ -74,4 +74,9 @@ assert.deepStrictEqual(M({}, { members: [{ id: 'm1', name: 'A' }] }, { members: 
 // 직접 추가한 예산 항목은 합계와 예비비에 들어간다(한쪽만 적으면 같은 값)
 { const st = base(), b0 = E.budget(st, DATA); st.extras = [{ id: 'e1', label: '중문', lo: 150, hi: 200 }, { id: 'e2', label: '커튼', hi: 80 }, { id: 'e3', label: '빈 값' }];
   const b1 = E.budget(st, DATA); assert.strictEqual(b1.lo - b0.lo, 230); assert.strictEqual(b1.hi - b0.hi, 280); assert.strictEqual(b1.lines.filter((l) => l.extra).length, 2); }
+
+// 확정 금액: 확정한 항목은 범위 대신 그 값, 나머지는 예상 범위. 예비비는 전체의 10%.
+{ const st = base(), b0 = E.budget(st, DATA), L = b0.lines.find((l) => l.id === 'floor') || b0.lines[0]; st.firm = { [L.id]: { v: 333, src: 'me' }, nope: { v: 5 }, empty: { v: '' } };
+  const b1 = E.budget(st, DATA); assert.strictEqual(b1.nFirm, 1); assert.strictEqual(b1.firmSum, 333); assert.strictEqual(b1.lo, b0.lo - L.lo + 333); assert.strictEqual(b1.hi, b0.hi - L.hi + 333);
+  assert.strictEqual(b1.lines.find((l) => l.id === L.id).firm, 333); assert.strictEqual(b1.expLo, b0.lo); assert.strictEqual(b1.reserve[0], Math.round(b1.lo * 0.1)); }
 console.log('OK');

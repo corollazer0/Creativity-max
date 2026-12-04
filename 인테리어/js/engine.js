@@ -162,8 +162,12 @@
     // 직접 추가한 공사·구입 항목(만원): 내가 직접 알아본 값이라 턴키 관리비는 붙이지 않는다. 한쪽만 적으면 같은 값으로 본다.
     (state.extras || []).forEach((x) => { const a = Math.max(0, +x.lo || 0), b = Math.max(0, +x.hi || 0), lo2 = Math.min(a || b, b || a), hi2 = Math.max(a, b);
       if (hi2) { lines.push({ id: x.id, label: x.label, opt: x.note || '직접 추가', lo: lo2, hi: hi2, extra: true }); lo += lo2; hi += hi2; } });
+    // 확정 금액(state.firm[항목id] = {v, src}): 계약·협의로 정해진 값이 있으면 그 항목은 예상 범위 대신 확정 금액으로 센다
+    const firm = state.firm || {}, expLo = lo, expHi = hi; let firmSum = 0, nFirm = 0; lo = 0; hi = 0;
+    lines.forEach((l) => { const f = firm[l.id], v = f && f.v !== '' && f.v != null ? +f.v : NaN;
+      if (Number.isFinite(v) && v >= 0) { l.firm = v; l.firmSrc = f.src || ''; firmSum += v; nFirm++; lo += v; hi += v; } else { lo += l.lo; hi += l.hi; } });
     const reserve = [Math.round(lo * 0.1), Math.round(hi * 0.1)];
-    return { lines, lo, hi, reserve, totalLo: lo + reserve[0], totalHi: hi + reserve[1] };
+    return { lines, lo, hi, reserve, totalLo: lo + reserve[0], totalHi: hi + reserve[1], expLo, expHi, firmSum, nFirm };
   }
 
   // WBS(작업 분류 체계): 단계 → 공정 묶음 → 공정 → (자재·결정 등 딸린 항목). 진척률은 기간 가중 평균.

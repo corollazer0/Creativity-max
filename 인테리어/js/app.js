@@ -202,7 +202,7 @@
     </section>
     ${(() => { const n = nextAction(); return `<section class="card next"><div class="eyebrow">지금 할 일</div><b>${esc(n.t)}</b><small>${esc(n.s)}</small><button class="btn primary wide" data-a="${n.a}" data-${n.k}="${n.id}">${n.b}</button></section>`; })()}
     ${state.introDone ? '' : `<section class="card intro"><b>처음이라면 이것만 기억하세요</b><ol><li><b>지금 할 일</b> 카드가 알려 주는 것 하나만 따라 하면 됩니다.</li><li>모르는 말은 <b>더보기 › 용어 사전</b>에 있습니다.</li><li>입력한 내용은 자동으로 저장됩니다.</li></ol><button class="btn wide" data-a="intro">알겠어요</button></section>`}
-    <button class="card cost" data-a="go" data-v="budget"><span><small>예상 비용 (예비비 포함)</small><b>${range(B.totalLo, B.totalHi)}원</b></span><span class="go">예산 ›</span></button>
+    <button class="card cost" data-a="go" data-v="budget"><span><small>${B.nFirm ? `예상 비용 (확정 ${B.nFirm}개 항목 반영, 예비비 포함)` : '예상 비용 (예비비 포함)'}</small><b>${range(B.totalLo, B.totalHi)}원</b></span><span class="go">예산 ›</span></button>
     ${al.length ? `<h2>확인이 필요해요<small>${al.length}</small></h2><div class="card alerts">${al.map(([c, m]) => `<div class="al ${c}"><i></i><p>${m}</p></div>`).join('')}</div>` : ''}
     <h2>지금 챙길 일</h2>
     <div class="card list">${now.length ? now.map((x) => taskRow(x, x.status === 'todo' ? ` · 늦어도 ${fd(x.ls)}까지 시작` : '')).join('') : '<p class="empty">오늘 기준으로 챙길 일이 없습니다.</p>'}</div>
@@ -466,14 +466,22 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
       <div class="form2"><label>예산 상한(만원)<input type="number" data-c="sfield" data-k="budgetCap" value="${state.budgetCap || ''}" placeholder="예: 5000"></label>
       <label>계약 총액(만원)<input type="number" data-c="sfield" data-k="contract" value="${state.contract || ''}" placeholder="계약 후 입력"></label></div>
       ${state.contract || chg ? `<div class="tr"><span><b>추가·변경 합계</b><small>일지의 「변경 합의」에 적은 금액</small></span><em>${chg >= 0 ? '+' : '−'}${won(Math.abs(chg))}</em></div><div class="tr total"><span><b>현재 총액</b></span><em>${won(now)}</em></div>` : ''}</div>
-      <h2>항목별 예상 (결정 탭 선택 기준)</h2>
-      <div class="card table">${(() => { const mx = Math.max(1, ...B.lines.map((l) => l.hi)); return B.lines.slice().sort((a, b) => b.hi + b.lo - a.hi - a.lo).map((l) => `<div class="tr bl-row"><span><b>${esc(l.label)}${l.extra ? ' ' + chip('직접 추가') : ''}</b><small>${esc(l.opt || '')}</small><i class="bl"><i style="left:${(l.lo / mx) * 100}%;width:${Math.max(1.5, ((l.hi - l.lo) / mx) * 100)}%"></i><i class="lo" style="width:${(l.lo / mx) * 100}%"></i></i></span><em>${range(l.lo, l.hi)}</em>${l.extra && !shared ? `<button class="x" aria-label="삭제" data-a="del" data-l="extras" data-id="${l.id}">✕</button>` : ''}</div>`).join(''); })()}
+      <h2>항목별 예상·확정 <small>${B.nFirm ? `확정 ${B.nFirm}/${B.lines.length}` : '결정 탭 선택 기준'}</small></h2>
+      <div class="card table">${(() => { const mx = Math.max(1, ...B.lines.map((l) => Math.max(l.hi, l.firm || 0)));
+        const srcOf = (l) => (l.firmSrc === 'me' ? '직접 입력' : (state.vendors.find((v) => v.id === l.firmSrc) || {}).name ? `${state.vendors.find((v) => v.id === l.firmSrc).name} 견적` : '');
+        const diff = (l) => l.firm == null ? '' : l.id === 'fee' && l.firm === 0 && l.firmSrc !== 'me' ? '<small class="good">견적 항목에 포함</small>' : l.firm < l.lo ? `<small class="good">예상보다 ${won(l.lo - l.firm)} 낮음</small>` : l.firm > l.hi ? `<small class="bad">예상보다 ${won(l.firm - l.hi)} 높음</small>` : '<small>예상 범위 안</small>';
+        return B.lines.slice().sort((a, b) => b.hi + b.lo - a.hi - a.lo).map((l) => `<div class="tr bl-row ${l.firm != null ? 'firm' : ''}"><span><b>${esc(l.label)}${l.extra ? ' ' + chip('직접 추가') : ''}</b><small>${esc(l.opt || '')}</small>
+          <i class="bl"><i style="left:${(l.lo / mx) * 100}%;width:${Math.max(1.5, ((l.hi - l.lo) / mx) * 100)}%"></i><i class="lo" style="width:${(l.lo / mx) * 100}%"></i>${l.firm != null ? `<i class="fm" style="left:${(l.firm / mx) * 100}%"></i>` : ''}</i>
+          <span class="firm-f"><label>확정<input type="number" inputmode="decimal" step="any" min="0" data-c="firm" data-id="${l.id}" value="${l.firm != null ? l.firm : ''}" placeholder="만원" ${shared ? 'disabled' : ''} aria-label="${esc(l.label)} 확정 금액(만원)"></label>${diff(l)}${l.firm != null && srcOf(l) ? `<small class="muted">${esc(srcOf(l))}</small>` : ''}</span></span>
+          <em>${l.firm != null ? `<b>${won(l.firm)}</b><s>${range(l.lo, l.hi)}</s>` : range(l.lo, l.hi)}</em>${l.extra && !shared ? `<button class="x" aria-label="삭제" data-a="del" data-l="extras" data-id="${l.id}">✕</button>` : ''}</div>`).join(''); })()}
+        ${B.nFirm ? `<div class="tr"><span><b>확정 금액 합계</b><small>${B.nFirm}개 항목</small></span><em>${won(B.firmSum)}</em></div><div class="tr"><span><b>아직 확정 안 된 항목</b><small>예상 범위로 계산</small></span><em>${range(B.lo - B.firmSum, B.hi - B.firmSum)}</em></div>` : ''}
         <div class="tr"><span><b>예비비 10%</b><small>철거 후 발견되는 추가 공사 대비 — 구축은 거의 반드시 씁니다</small></span><em>${range(B.reserve[0], B.reserve[1])}</em></div>
-        <div class="tr total"><span><b>합계</b></span><em>${range(B.totalLo, B.totalHi)}</em></div></div>
+        <div class="tr total"><span><b>합계</b>${B.nFirm ? `<small>확정 + 나머지 예상 + 예비비 · 모두 예상일 때 ${range(Math.round(B.expLo * 1.1), Math.round(B.expHi * 1.1))}</small>` : ''}</span><em>${range(B.totalLo, B.totalHi)}</em></div>
+        ${B.nFirm && state.contract && Math.abs(B.firmSum - state.contract) >= 1 && B.nFirm === B.lines.length ? `<div class="alert warn">모든 항목의 확정 금액 합계(${won(B.firmSum)})가 계약 총액(${won(state.contract)})과 ${won(Math.abs(B.firmSum - state.contract))} 다릅니다. 계약서 금액을 다시 확인하세요.</div>` : ''}</div>
       ${shared ? '' : `<div class="card"><h3>공사·구입 항목 추가</h3><form data-f="addExtra" class="form2"><label class="full">항목<input name="label" required maxlength="40" placeholder="예: 커튼·블라인드, 가전 교체, 줄눈 시공"></label>
         <label>최소(만원)<input name="lo" type="number" inputmode="numeric" min="0"></label><label>최대(만원)<input name="hi" type="number" inputmode="numeric" min="0"></label><label class="full">메모<input name="note" maxlength="60" placeholder="견적처, 포함 내용"></label><button class="btn primary full">추가</button></form>
         <small class="muted">결정 목록에 없는 공사나 따로 사는 물건을 넣으면 예상 합계·예비비에 함께 계산되고, 업체 견적 비교표에도 나옵니다.</small></div>`}
-      <p class="hint">금액은 수도권 31평 기준의 대략적인 시세 범위입니다. 막대의 진한 부분은 최소, 옅은 부분은 최대까지의 폭입니다. 실제 견적을 받으면 「업체」 탭에 기록해 비교하고, 계약 후에는 계약 총액을 기준으로 관리하세요.</p>
+      <p class="hint">예상 금액은 수도권 31평 기준의 대략적인 시세 범위입니다(막대의 진한 부분은 최소, 옅은 부분은 최대까지). 업체와 협의해 정해진 금액은 항목마다 <b>확정</b> 칸에 적으세요. 업체·견적에서 업체를 「선정」하면 그 업체의 항목별 견적이 확정 칸에 자동으로 들어가고, 직접 적은 값은 덮어쓰지 않습니다. 확정한 항목은 예상 범위 대신 확정 금액으로 합계에 들어갑니다.</p>
       <h2>대금 지급 ${plan ? `(계획 ${won(plan)} / 지급 ${won(paid)})` : ''}</h2>
       <div class="card list">${state.payments.length ? state.payments.slice().sort((a, b) => (a.date > b.date ? 1 : -1)).map((p) => ui.edit === p.id ? `<form data-f="editPay" class="form2 edit-f"><input type="hidden" name="id" value="${p.id}"><label>날짜<input type="date" name="date" value="${esc(p.date)}" required></label><label>금액(만원)<input type="number" name="amount" value="${p.amount}" required></label><label class="full">내용<input name="label" value="${esc(p.label)}" required></label><div class="btns full"><button class="btn primary">저장</button><button type="button" class="btn" data-a="edit" data-id="">취소</button></div></form>`
         : `<div class="row"><label class="chk"><input type="checkbox" data-c="paid" data-id="${p.id}" ${p.paid ? 'checked' : ''}><span><b>${esc(p.label)}</b><small>${esc(p.date)} · ${won(p.amount)}원${by(p)}</small></span></label>${shared ? '' : `<button class="x" aria-label="고치기" data-a="edit" data-id="${p.id}">✎</button><button class="x" aria-label="삭제" data-a="del" data-l="payments" data-id="${p.id}">✕</button>`}</div>`).join('') : '<p class="empty">지급 내역이 없습니다.</p>'}
@@ -746,7 +754,12 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     survey: (d) => mutate(() => { (state.survey = state.survey || {})[d.k] = d.o; }),
     noise: (d) => mutate(() => { state.noiseSat = d.k === 'y'; }),
     lock: () => { try { localStorage.removeItem(AUTH); } catch (e) { /* 무시 */ } auth = auth ? { name: auth.name } : null; gate(); },
-    vpick: (d) => mutate(() => { const v = state.vendors.find((x) => x.id === d.id); v.picked = !v.picked; if (v.picked && !state.contract && vTotal(v)) { state.contract = vTotal(v); toast(`계약 총액을 ${won(state.contract)}원으로 넣었습니다`); } }),
+    vpick: (d) => mutate(() => { const v = state.vendors.find((x) => x.id === d.id); v.picked = !v.picked; const fm = (state.firm = state.firm || {}); let n = 0;
+      if (v.picked) { Object.entries(v.items || {}).forEach(([k, x]) => { if (+x > 0 && !(fm[k] && fm[k].src === 'me')) { fm[k] = { v: +x, src: v.id }; n++; } });
+        if (n && S.s.mode === 'turnkey' && !(fm.fee && fm.fee.src === 'me')) fm.fee = { v: 0, src: v.id }; } // 턴키 견적은 관리비가 항목에 녹아 있다
+      else Object.keys(fm).forEach((k) => { if (fm[k].src === v.id) delete fm[k]; });
+      act(`업체 ${v.picked ? '선정' : '선정 해제'}: ${v.name}`);
+      if (v.picked && !state.contract && vTotal(v)) { state.contract = vTotal(v); toast(`계약 총액을 ${won(state.contract)}원으로 넣었습니다${n ? ` · 항목 ${n}개 확정 금액 반영` : ''}`); } else if (v.picked && n) toast(`${v.name} 견적으로 항목 ${n}개의 확정 금액을 채웠습니다`); }),
     vopen: (d) => { ui.vopen = ui.vopen === d.id ? null : d.id; render(true); },
     skip: (d) => { undoSnap = JSON.stringify(state); mutate(() => { tu(d.id).skip = true; ui.sheet = null; act(`일정에서 제외: ${S.byId[d.id].name}`); }); toast('공정을 일정에서 제외했습니다', true); },
     unskip: (d) => mutate(() => { delete tu(d.id).skip; }),
@@ -783,6 +796,7 @@ ${(() => { const tm = S.tasks.filter((x) => x.phase === 'build' && x.status === 
     sfield: (d, el) => mutate(() => { if (el.type === 'number') state[d.k] = Math.max(0, +el.value || 0); else if (el.value) state[d.k] = el.value; }),
     sbool: (d, el) => mutate(() => { state[d.k] = el.checked; }),
     check: (d, el) => mutate(() => { (state.checks[d.id] = state.checks[d.id] || {})[d.i] = el.checked; }),
+    firm: (d, el) => mutate(() => { const fm = (state.firm = state.firm || {}), v = el.value.trim(); if (v === '') delete fm[d.id]; else fm[d.id] = { v: Math.max(0, Math.round(+v * 10) / 10 || 0), src: 'me', by: ME() }; }),
     paid: (d, el) => mutate(() => { const p = state.payments.find((x) => x.id === d.id); p.paid = el.checked; if (p.paid) act(`지급 완료: ${p.label} ${won(p.amount)}원`); }),
     towner: (d, el) => { let v = el.value;
       if (v === '__new') { const n = (prompt('맡을 사람 이름') || '').trim().slice(0, 12); if (!n) return render(true);
