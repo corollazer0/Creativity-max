@@ -118,7 +118,7 @@
   // 3안 제안용: 주방·욕실 설비, 조명, 식물, 커튼, 그림. 색은 가구별로 바꿀 수 있다(it.counter 상판, it.splash 벽타일, it.metal 수전·손잡이).
   Object.assign(KINDS, {
     kitchen: { label: '주방가구(일자)', w: 2800, d: 600, h: 2200, color: '#f1efea', wall: true, parts: (w, d, h) => { const out = [P(0, 0, 25, w - 20, 100, d - 70, 'dark'), P(0, 100, 0, w, 740, d), P(0, 840, 10, w + 10, 30, d + 20, 'counter'),
-      P(0, 870, -d / 2 + 6, w, Math.max(10, h - 760 - 870), 10, 'splash'), P(0, h - 760, -d / 2 + 175, w, 760, 350)];
+      P(0, 870, -d / 2 + 6, w, Math.max(10, h - 760 - 870), 10, 'splash'), P(0, h - 760, -d / 2 + 175, w, 760, 350, 'upper')];
       const n = Math.max(2, Math.round(w / 600)); for (let i = 1; i < n; i++) { out.push(P(-w / 2 + (w / n) * i, 110, d / 2 + 1, 3, 720, 2, 'dark')); out.push(P(-w / 2 + (w / n) * i, h - 750, -d / 2 + 351, 3, 740, 2, 'dark')); }
       out.push(P(-w * 0.22, 835, 20, Math.min(780, w * 0.28), 8, 420, 'black'), C(-w * 0.22, 1000, -d / 2 + 90, 14, 330, 'metal'), C(-w * 0.22, 1150, -d / 2 + 160, 12, 150, 'metal', 'z'));
       out.push(P(w * 0.22, 868, 30, 580, 6, 500, 'screen')); return out; } },
@@ -127,7 +127,10 @@
       C(0, 960, -d / 2 + 70, 12, 220, 'metal'), C(0, 1060, -d / 2 + 130, 10, 120, 'metal', 'z'), P(0, 1050, -d / 2 + 10, w * 0.9, Math.max(300, h - 1100), 20, 'frame2'), P(0, 1070, -d / 2 + 21, w * 0.9 - 40, Math.max(260, h - 1140), 3, 'mirror'), P(0, 560, d / 2 + 1, w - 30, 4, 3, 'dark')] },
     shower: { label: '샤워 부스', w: 900, d: 900, h: 2000, color: '#cfd8dc', parts: (w, d, h) => [P(0, 0, d / 2 - 15, w, h, 10, 'glass'), P(-w / 2 + 10, 0, d / 2 - 15, 20, h, 22, 'metal'), P(w / 2 - 10, 0, d / 2 - 15, 20, h, 22, 'metal'), P(0, h - 20, d / 2 - 15, w, 20, 22, 'metal'),
       C(w / 2 - 120, h * 0.55, -d / 2 + 60, 14, h * 0.9, 'metal'), C(w / 2 - 120, h - 60, -d / 2 + 180, 110, 12, 'metal'), P(0, 0, 0, w - 20, 8, d - 20, 'tray')] },
-    bathtub: { label: '욕조', w: 1500, d: 750, h: 550, color: '#f7f7f5', wall: true, parts: (w, d, h) => [P(0, 0, 0, w, h, d, 'ceramic'), P(0, h - 300, 10, w - 140, 300, d - 140, 'basinIn'), C(w / 2 - 160, h + 60, -d / 2 + 50, 12, 140, 'metal'), C(w / 2 - 160, h + 120, -d / 2 + 110, 10, 120, 'metal', 'z')] },
+    // 욕조: 바닥 + 네 벽(안이 실제로 오목하게)
+    bathtub: { label: '욕조', w: 1500, d: 750, h: 550, color: '#f7f7f5', wall: true, parts: (w, d, h) => { const t = 70, b = h - 330;
+      return [P(0, 0, 0, w, b, d, 'ceramic'), P(0, b, -d / 2 + t / 2, w, h - b, t, 'ceramic'), P(0, b, d / 2 - t / 2, w, h - b, t, 'ceramic'), P(-w / 2 + t / 2, b, 0, t, h - b, d - 2 * t, 'ceramic'), P(w / 2 - t / 2, b, 0, t, h - b, d - 2 * t, 'ceramic'),
+        C(w / 2 - 160, h + 60, -d / 2 + 35, 12, 140, 'metal'), C(w / 2 - 160, h + 120, -d / 2 + 95, 10, 120, 'metal', 'z')]; } },
     pendant: { label: '펜던트 조명', w: 380, d: 380, h: 700, z: 1600, color: '#e9e2d3', parts: (w, d, h) => [C(0, h - (h - 200) / 2, 0, 4, h - 200, 'black'), C(0, 100, 0, Math.min(w, d) / 2, 200, 'shade')] },
     plant: { label: '화분 식물', w: 520, d: 520, h: 1400, color: '#e5ddd0', parts: (w, d, h) => { const r = Math.min(w, d) / 2, ph = Math.min(380, h * 0.3), out = [C(0, ph / 2, 0, r * 0.62, ph, 'pot'), C(0, ph + (h - ph) * 0.3, 0, 18, (h - ph) * 0.6, 'trunk')];
       [[0, 0.78, 0, 0.62], [-0.32, 0.62, 0.18, 0.46], [0.34, 0.66, -0.12, 0.5], [0.1, 0.92, 0.25, 0.42], [-0.15, 0.88, -0.28, 0.44]].forEach(([x, y, z, k]) => out.push(SPH(x * r, ph + (h - ph) * y, z * r, r * k, 'leaf'))); return out; } },
@@ -358,8 +361,12 @@
   function presetFor(it) {
     const t = +it.type, tex = (it.texture || []).join(','), sub = it.subCategory || '', cat = it.mainCategory || '', nm = `${it.name || ''} ${sub}`;
     const has = (k) => !!it[k], first = (...ks) => ks.find(has) || 'thumbnail';
-    if (t === 1) return { use: 'wall', mode: 'cont', img: first('mainVideoThumbnail', 'thumbnail'), sheet: true, inner: [0.06, 0.06, 0.94, 0.94], sheetW: 210,
-      gloss: cat === '실크' ? 0.32 : 0.1, bump: /직물|회벽/.test(tex) ? 0.75 : 0.5, pearl: /유펄/.test(tex) || it.hasPearl ? 0.6 : 0 };
+    // 벽지 사진 고르기: 「사진 2」가 A4 백색 용지 위 견본이면 그 사진(평평하고 흰 종이로 색 보정 가능), 없으면 평평한 전체 견본 「사진 1」의
+    // 왼쪽 위(오른쪽 아래 비교 칩을 피해서), 둘 다 없을 때만 휘어진 근접 사진
+    if (t === 1) { const a4 = /_sub2\./.test(it.subImage2 || ''), flat = !a4 && has('subImage1');
+      return { use: 'wall', mode: 'cont', img: a4 ? 'subImage2' : flat ? 'subImage1' : first('mainVideoThumbnail', 'thumbnail'), sheet: !flat, paper: a4, inner: a4 ? [0.1, 0.1, 0.9, 0.9] : [0.06, 0.06, 0.94, 0.94], sheetW: a4 ? 170 : 210,
+        fixed: flat ? { x: 0.05, y: 0.05, w: 0.55, h: 0.38 } : null, imgW: flat ? 233 : 0,
+      gloss: cat === '실크' ? 0.32 : 0.1, bump: /직물|회벽/.test(tex) ? 0.75 : 0.5, pearl: /유펄/.test(tex) || it.hasPearl ? 0.6 : 0 }; }
     if (t === 5) return { use: 'any', mode: 'cont', img: first('subImage3', 'mainVideoThumbnail', 'thumbnail'), sheet: true, inner: [0.12, 0.16, 0.88, 0.78], sheetW: 210,
       gloss: { 수퍼매트: 0.04, 솔리드: 0.35, 우드: 0.3, 스톤마블: 0.55, 솔리드엠보: 0.2 }[sub] ?? 0.3, bump: /엠보/.test(sub) ? 0.6 : sub === '우드' ? 0.3 : 0.12, pearl: 0 };
     const stone = /대리석/.test(tex) || /스톤/.test(nm);

@@ -132,6 +132,7 @@ function buildShell() {
 function itemMat(it, role) {
   const k = C.KINDS[it.kind] || C.KINDS.box, softMain = it.kind === 'sofa' || it.kind === 'rug' || it.kind === 'curtain';
   // 가구별로 바꿀 수 있는 색: 상판(counter)·벽타일(splash)·수전·손잡이(metal)·화분(pot)
+  if (role === 'upper') { if (!it.upper) role = 'main'; else return colorMat(it.upper, 0.5); } // 상부장 색을 따로 줄 수 있다
   if (role === 'counter') return colorMat(it.counter || '#ecebe7', 0.25, { clearcoat: 0.3, clearcoatRoughness: 0.2 });
   if (role === 'splash') return colorMat(it.splash || '#f3f1ec', 0.18);
   if (role === 'metal' && it.metal) return colorMat(it.metal, it.metalRough ?? 0.28, { metalness: 1 });
@@ -850,6 +851,7 @@ export async function capture(el, c, rooms, per, onStep) {
 }
 
 // ── 디자인 제안 적용 ──
+const MATV = 3; // 자동 자재 만드는 방식 판(벽지 사진 고르기·A4 흰 종이 보정)
 // 샘플창고 제품 하나를 화면 없이 자재로 만든다(편집기와 같은 계산: 샘플 찾기 → 자르기 → 조명 걷기 → 반복 무늬·요철·광택 지도)
 async function matFromBj(it, name) {
   const pre = C.presetFor(it), key = it[pre.img] ? pre.img : 'thumbnail', blob = await bjBlob(it[key]), bmp = await createImageBitmap(blob);
@@ -857,12 +859,19 @@ async function matFromBj(it, name) {
   try {
     const sm = document.createElement('canvas'), k = Math.min(1, 256 / Math.max(bmp.width, bmp.height)); sm.width = Math.round(bmp.width * k); sm.height = Math.round(bmp.height * k); const sx = sm.getContext('2d'); sx.drawImage(bmp, 0, 0, sm.width, sm.height);
     const ac = pre.sheet ? C.autoCrop(sx.getImageData(0, 0, sm.width, sm.height).data, sm.width, sm.height) : { found: false }, inn = key === pre.img ? pre.inner : [0.05, 0.05, 0.95, 0.95];
-    ed.crop = ac.found ? { x: ac.x + ac.w * inn[0], y: ac.y + ac.h * inn[1], w: ac.w * (inn[2] - inn[0]), h: ac.h * (inn[3] - inn[1]) } : pre.sheet ? { x: 0.2, y: 0.2, w: 0.6, h: 0.6 } : { x: 0, y: 0, w: 1, h: 1 };
-    if (ed.mode === 'cont' && ac.found && pre.sheetW) ed.realW = Math.round(pre.sheetW * (inn[2] - inn[0]));
+    ed.crop = pre.fixed && key === pre.img ? Object.assign({}, pre.fixed) : ac.found ? { x: ac.x + ac.w * inn[0], y: ac.y + ac.h * inn[1], w: ac.w * (inn[2] - inn[0]), h: ac.h * (inn[3] - inn[1]) } : pre.sheet ? { x: 0.2, y: 0.2, w: 0.6, h: 0.6 } : { x: 0, y: 0, w: 1, h: 1 };
+    if (pre.fixed && key === pre.img && pre.imgW) ed.realW = Math.round(pre.imgW * pre.fixed.w);
+    else if (ed.mode === 'cont' && ac.found && pre.sheetW) ed.realW = Math.round(pre.sheetW * (inn[2] - inn[0]));
+    // A4 백색 용지 위 견본: 견본 위쪽 종이 띠를 흰색 기준으로 삼아 색을 맞춘다(앱의 「실물 보정」과 같은 계산)
+    if (pre.paper && ac.found && ac.y > 0.06) { const d = sx.getImageData(0, 0, sm.width, sm.height).data, lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      const avg = (x0, y0, x1, y1) => { const a = [0, 0, 0]; let n = 0; for (let y = Math.round(y0 * sm.height); y < Math.round(y1 * sm.height); y++) for (let x = Math.round(x0 * sm.width); x < Math.round(x1 * sm.width); x++) { const i = (y * sm.width + x) * 4; a[0] += lin(d[i]); a[1] += lin(d[i + 1]); a[2] += lin(d[i + 2]); n++; } return a.map((v) => v / Math.max(1, n)); };
+      const yA = ac.y + ac.h * 0.15, yB = ac.y + ac.h * 0.6, L = ac.x > 0.06 ? avg(ac.x - 0.05, yA, ac.x - 0.015, yB) : [0, 0, 0], Rr = ac.x + ac.w < 0.94 ? avg(ac.x + ac.w + 0.015, yA, ac.x + ac.w + 0.05, yB) : [0, 0, 0]; // 글자 없는 견본 좌우 종이
+      const lum = (c) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722, white = lum(L) >= lum(Rr) ? L : Rr, samp = avg(ed.crop.x, ed.crop.y, ed.crop.x + ed.crop.w, ed.crop.y + ed.crop.h);
+      if (Math.min(...white) > 0.25) ed.target = C.calibTarget(samp, white).map((v) => Math.min(0.88, v)); }
     if (ed.mode !== 'cont' && ed.unit.fromAspect) { const a = (ed.crop.h * bmp.height) / (ed.crop.w * bmp.width); ed.unit.l = Math.round(ed.unit.w * Math.max(a, 1 / a)); }
     if (!ed.realW) ed.realW = 300;
     const src = edSource(1), mp = C.buildMaps(src.rgba, src.w, src.h, edParams(src)), tile = tileMm();
-    const rec = await saveMaps(mp, { name: (name || it.name).slice(0, 40), brand: it.brand || '', model: it.model || '', type: it.type, src: 'bj', imgKey: key, crop: ed.crop, mode: ed.mode, realW: ed.realW, unit: ed.unit, gloss: ed.gloss, bump: ed.bump, pearl: ed.mode === 'cont' ? ed.pearl || 0 : 0, bright: 1, use: pre.use, tile,
+    const rec = await saveMaps(mp, { v: MATV, target: ed.target || null, name: (name || it.name).slice(0, 40), brand: it.brand || '', model: it.model || '', type: it.type, src: 'bj', imgKey: key, crop: ed.crop, mode: ed.mode, realW: ed.realW, unit: ed.unit, gloss: ed.gloss, bump: ed.bump, pearl: ed.mode === 'cont' ? ed.pearl || 0 : 0, bright: 1, use: pre.use, tile,
       bj: Object.assign({ id: it.id, type: it.type, brand: it.brand, name: it.name, model: it.model, mainCategory: it.mainCategory, subCategory: it.subCategory }, Object.fromEntries(IMG_KEYS.filter(([k2]) => it[k2]).map(([k2]) => [k2, it[k2]]))) });
     return rec;
   } finally { ed = null; }
@@ -871,26 +880,27 @@ async function saveMaps(mp, rec) {
   const put = async (px, q) => { const b = await toBlob(toCanvas(px, mp.w, mp.h), q), id = ctx.uid(); await ctx.PH.put(id, b); await ctx.PH.up(id, b); return id; };
   return Object.assign({ id: ctx.uid(), maps: { base: await put(mp.base, 0.9), normal: await put(mp.normal, 0.92), rough: await put(mp.rough, 0.9) }, swatch: hex(mp.mean), rough0: mp.rough0, by: ctx.ME(), at: Date.now() }, rec);
 }
-// 타일은 제품 사진 대신 사양(크기·색·광택·결)으로 만든다: 타일 한 장의 잔잔한 얼룩(+ 대리석 결)에 줄눈을 넣어 2×2장 반복
+// 타일은 제품 사진 대신 사양(크기·색·광택·결)으로 만든다(polished: 광택 포세린 — 요철은 줄눈만): 타일 한 장의 잔잔한 얼룩(+ 대리석 결)에 줄눈을 넣어 2×2장 반복
 async function matFromTile(t) {
   const k = Math.min(512 / t.w, 512 / t.l), W = Math.max(16, Math.round(t.w * k)), H = Math.max(16, Math.round(t.l * k)), px = new Uint8ClampedArray(W * H * 4), base = new T.Color(t.color);
   let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), grid = [...Array(17 * 17)].map(rnd), noise = (x, y) => { const gx = (x / W) * 16, gy = (y / H) * 16, ix = gx | 0, iy = gy | 0, fx = gx - ix, fy = gy - iy, a = grid[iy * 17 + ix], b = grid[iy * 17 + ix + 1], c = grid[(iy + 1) * 17 + ix], d = grid[(iy + 1) * 17 + ix + 1]; return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = (noise(x, y) - 0.5) * 0.07 + (rnd() - 0.5) * 0.025;
-    if (t.vein) v += Math.pow(Math.abs(Math.sin((x * 0.012 + y * 0.02 + noise(x * 2 % W, y * 2 % H) * 4) * Math.PI)), 18) * 0.12;
+    if (t.vein) v += Math.pow(Math.abs(Math.sin((x * 0.006 + y * 0.011 + noise(x * 2 % W, y * 2 % H) * 3) * Math.PI)), 24) * 0.09;
     const i = (y * W + x) * 4; px[i] = Math.round(base.r * 255 * (1 + v)); px[i + 1] = Math.round(base.g * 255 * (1 + v)); px[i + 2] = Math.round(base.b * 255 * (1 + v)); px[i + 3] = 255; }
-  const mp = C.buildMaps(px, W, H, { mode: 'tile', cols: 2, rows: 2, groovePx: Math.max(1.5, 2.5 * k), gloss: t.gloss, bump: t.bump, pearl: 0, bright: 1, seed: 5, delight: false });
+  const mp = C.buildMaps(px, W, H, { mode: 'tile', cols: 2, rows: 2, groovePx: Math.max(1.5, 2.5 * k), gloss: t.gloss, bump: t.polished ? -0.21 : t.bump, pearl: 0, bright: 1, seed: 5, delight: false });
   return saveMaps(mp, { name: t.name.slice(0, 40), brand: '사양(타일)', model: `${t.w}×${t.l}`, type: 0, src: 'spec', mode: 'tile', unit: { w: t.w, l: t.l }, use: 'any', tile: [t.w * 2, t.l * 2], spec: t });
 }
 const near = (a, b) => { const x = new T.Color(a), y = new T.Color(b); return Math.abs(x.r - y.r) + Math.abs(x.g - y.g) + Math.abs(x.b - y.b) < 0.12; };
 // 한 안을 지금 집에 적용: 결정 항목, 바닥·벽·포인트 벽·타일·문 필름, 가구 배치. 이미 담긴 같은 제품 자재는 다시 만들지 않는다.
 // 지금 배치는 「적용 전」 배치안으로 저장해 두어 언제든 되돌릴 수 있다.
 export async function applyConcept(el, c, K, onStep) {
-  ctx = c; const step = (t) => onStep && onStep(t), mats = Object.assign({}, S0().mats || {}), have = (bjId) => Object.values(mats).find((m) => m.bj && +m.bj.id === +bjId);
+  ctx = c; const step = (t) => onStep && onStep(t), mats = Object.assign({}, S0().mats || {}), have = (bjId) => Object.values(mats).find((m) => m.bj && +m.bj.id === +bjId && m.v === MATV); // 만드는 방식이 바뀌면 다시 만든다
   const lists = {}, findItem = async (bjId) => { for (const t of ['4', '2', '1', '5']) { lists[t] = lists[t] || (await bjList(t)); const it = lists[t].find((x) => +x.id === +bjId); if (it) return it; } return null; };
   const made = {};
   for (const [key, p] of Object.entries(K.products || {})) { step(`자재 준비: ${p.label}`); const ex = have(p.bj); if (ex) { made[key] = ex; continue; }
     const it = await findItem(p.bj); if (!it) throw new Error('샘플창고에서 제품을 찾지 못했습니다: ' + p.label); const rec = await matFromBj(it); mats[rec.id] = rec; made[key] = rec; }
-  for (const [key, t] of Object.entries(K.tiles || {})) { step(`타일 만들기: ${t.name}`); const ex = Object.values(mats).find((m) => m.src === 'spec' && m.name === t.name.slice(0, 40)); if (ex) { made[key] = ex; continue; } const rec = await matFromTile(t); mats[rec.id] = rec; made[key] = rec; }
+  // 타일은 사양이 같을 때만 이미 만든 것을 다시 쓴다
+  for (const [key, t] of Object.entries(K.tiles || {})) { step(`타일 만들기: ${t.name}`); const ex = Object.values(mats).find((m) => m.src === 'spec' && JSON.stringify(m.spec) === JSON.stringify(t)); if (ex) { made[key] = ex; continue; } const rec = await matFromTile(t); mats[rec.id] = rec; made[key] = rec; }
   step('배치·자재 적용');
   const surf = {}, dry = ROOMS.filter((r) => !r.wet && !/balc|store/.test(r.id));
   dry.forEach((r) => (surf[r.id] = { floor: made.floor.id, wall: made.wall.id }));
@@ -929,7 +939,9 @@ export async function exportRender(el, c, view, o) {
     const windows = OPEN.filter((x) => x.kind === 'window' || x.kind === 'slide').map((x) => { const m = (x.a0 + x.a1) / 2, px = x.axis === 'h' ? m : x.c, py = x.axis === 'h' ? x.c : m, d = x.axis === 'h' ? [0, 1] : [1, 0];
       const a = C.roomAt(ROOMS, px + d[0] * 300, py + d[1] * 300), b = C.roomAt(ROOMS, px - d[0] * 300, py - d[1] * 300); if (!!a === !!b) return null; const sg = a ? 1 : -1;
       return { c: [px * MM, ((x.b + x.t) / 2) * MM, py * MM], w: (x.a1 - x.a0) * MM, h: (x.t - x.b) * MM, n: [d[0] * sg, 0, d[1] * sg] }; }).filter(Boolean);
-    const lamps = ROOMS.filter((r) => !/balc|store/.test(r.id)).map((r) => { const cc = center(r); return { c: [cc[0] * MM, H - 0.02, cc[1] * MM], s: r.area > 12 ? 0.9 : 0.5, e: (o.lamps ? 90 : 14) * Math.min(2, r.area / 10) }; });
+    // 천장등: 낮에는 은은하게, 창이 없는 공간(욕실·복도·현관)은 실제처럼 밝게 켠다
+    const inner = new Set(['r_bath', 'r_hall', 'r_ent']);
+    const lamps = ROOMS.filter((r) => !/balc|store/.test(r.id)).map((r) => { const cc = center(r), k = Math.max(0.6, Math.min(2, r.area / 10)); return { c: [cc[0] * MM, H - 0.02, cc[1] * MM], s: r.area > 12 ? 0.9 : 0.5, e: (inner.has(r.id) ? 70 : o.lamps ? 90 : 16) * k }; });
     const params = { cam: [view.pos[0] * MM, eye, view.pos[1] * MM], tgt: [view.tgt[0] * MM, th, view.tgt[1] * MM], fov, w, h, samples: o.samples || 112, sun: [s.x, s.y, s.z], windows, lamps,
       exposure: o.exposure ?? (o.lamps ? 0.6 : 1.0), sky: o.lamps ? 0.06 : 0.35, sunPower: o.lamps ? 0 : 3.2, straight: true, threads: 3 };
     return { glb, params };
