@@ -147,4 +147,43 @@ assert.strictEqual(D.openings.find((o) => o.id === 'o_bed2_win').c, 10700, '침�
   // 기울어진 가구는 가까운 90° 단위로 바로 세운다
   assert.strictEqual(C.wallSnap(Object.assign({}, bed, { rot: 10 }), P).rot, 0);
 }
+
+// ── 문 열림 · 통로 · 맞춤 · 표준 크기 ──
+{
+  const P = C.wallPieces(D.rooms, D.openings, 2300), DS = C.doors(D.rooms, D.openings);
+  assert.strictEqual(DS.length, 7, '문 7개');
+  DS.forEach((d) => { // 경첩은 문 끝, 열린 문짝은 벽과 직각, 문짝 길이 = 문 폭
+    assert(Math.abs(Math.hypot(d.open[0] - d.hinge[0], d.open[1] - d.hinge[1]) - d.w) < 1, d.id);
+    if (d.room) { const r = D.rooms.find((x) => x.id === d.room); const m = [(d.hinge[0] + d.open[0]) / 2, (d.hinge[1] + d.open[1]) / 2]; assert(C.inPoly(m[0], m[1], r.pts), `${d.id} 문짝이 ${d.room} 안으로 열림`); }
+    assert(Math.abs(Math.abs(d.da) - Math.PI / 2) < 1e-6, '90° 열림'); });
+  const front = DS.find((d) => d.id === 'o_front'); assert(front.open[0] > 10700, '현관문은 바깥으로');
+  const bed1 = DS.find((d) => d.id === 'o_bed1'); assert.deepStrictEqual(bed1.hinge, [5300, 4100], '안방 문 경첩은 모서리 쪽');
+  // 문 앞 옷장은 막음, 멀리 있으면 안 막음, 러그는 괜찮음
+  const ward = { id: 'w', kind: 'wardrobe', x: 4900, y: 3700, w: 600, d: 800, h: 2300, rot: 0 };
+  assert.deepStrictEqual(C.doorBlocks([ward], DS), { w: ['o_bed1'] });
+  assert.deepStrictEqual(C.doorBlocks([Object.assign({}, ward, { x: 2500, y: 600 })], DS), {});
+  assert.deepStrictEqual(C.doorBlocks([{ id: 'r', kind: 'rug', x: 4900, y: 3700, w: 1000, d: 1000, h: 12 }], DS), {});
+  // 통로: 가구와 가구 사이 거리, 벽까지 거리
+  const bed = { id: 'b', kind: 'bed', x: 3350, y: 1075, w: 1500, d: 2000, h: 950, rot: 0 }, ns = { id: 'n', kind: 'nightstand', x: 4600, y: 300, w: 450, d: 400, h: 500, rot: 0 };
+  const g = C.gaps(bed, [bed, ns], P); assert.deepStrictEqual(g.right, { d: 4375 - 4100, by: 'n' }); assert.strictEqual(g.up.by, 'wall'); assert.strictEqual(g.up.d, 0);
+  // 맞춤: 벽 가까이 끌면 벽 면에 붙고, 다른 가구와 줄이 맞는다
+  const dr = { id: 'd', kind: 'drawer', x: 2000, y: 500, w: 900, d: 450, h: 1000, rot: 0 };
+  const s1 = C.snapMove(dr, 2000, 330, [], P, 40); assert.strictEqual(s1.y, 75 + 225, '위 벽에 붙음'); assert.strictEqual(s1.guides[0].kind, 'wall');
+  const s2 = C.snapMove(dr, 3070, 2310, [dr, bed], P, 40); // 침대 발치 아래, 왼쪽 끝을 침대 왼쪽(2600)에 맞춤
+  assert.strictEqual(s2.x - 450, 2600, '침대 왼쪽 가장자리와 줄 맞춤'); assert.strictEqual(s2.y - 225, 2075, '침대 발치에 맞대기');
+  assert.deepStrictEqual(C.snapMove(dr, 2000, 2000, [], P, 40), { x: 2000, y: 2000, guides: [] }, '멀면 그대로');
+  // 걸을 수 있는 자리
+  assert(C.walkable(3000, 3000, D.rooms, [], P)); assert(!C.walkable(1450, 3000, D.rooms, [], P), '벽 속'); assert(!C.walkable(3350, 1075, D.rooms, [bed], P), '침대 위');
+  // 빈 자리는 문 열림 자리를 피한다
+  const big = { id: 'x', kind: 'wardrobe', x: 0, y: 0, w: 1200, d: 600, h: 2300, rot: 0 };
+  const sp = C.freeSpot(D.rooms.find((r) => r.id === 'r_bed1'), big, [], P, DS.map((d) => d.zone)); assert(sp && !C.doorBlocks([Object.assign({}, big, sp)], DS).x);
+  // 표준 크기·종류: 모든 종류는 무리 안에 있고 부품을 만든다
+  Object.entries(C.SIZES).forEach(([k, zs]) => { assert(C.KINDS[k], k); zs.forEach((z) => assert(z.length === 4 && z.slice(1).every((v) => v > 0), `${k} ${z[0]}`)); });
+  const grouped = C.GROUPS.flatMap((g2) => g2[1]); assert.deepStrictEqual(grouped.slice().sort(), Object.keys(C.KINDS).sort(), '모든 종류가 무리에 한 번씩');
+  Object.keys(C.KINDS).forEach((k) => { const v = C.KINDS[k], ps = C.parts({ kind: k, w: v.w, d: v.d, h: v.h }); assert(ps.length > 0, k);
+    ps.forEach((p) => { if (p.s === 'box') { assert(p.y - p.h / 2 >= -1 && p.y + p.h / 2 <= v.h + 1, `${k} 부품이 높이를 넘음`); } }); });
+}
+// 의자는 식탁 밑으로 들어가도 겹침이 아니다. 의자끼리는 겹침.
+{ const P = C.wallPieces(D.rooms, D.openings, 2300), t = { id: 't', kind: 'table', x: 3000, y: 6000, w: 1400, d: 800, h: 740 }, c1 = { id: 'c1', kind: 'chair', x: 3000, y: 6500, w: 460, d: 500, h: 840 }, c2 = Object.assign({}, c1, { id: 'c2', x: 3200 });
+  const b = C.collisions([t, c1, c2], P); assert(!b.t, '의자 밀어 넣기'); assert.deepStrictEqual(b.c1, ['c2']); }
 console.log('sim-core: 모든 테스트 통과');

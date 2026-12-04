@@ -443,3 +443,21 @@ a.btn { text-decoration: none; }
 .sim-mini { position: absolute; right: 8px; bottom: 8px; width: 132px; height: 106px; background: rgba(255,255,255,.88); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.16); cursor: pointer; touch-action: manipulation; }
 .has-sel .sim-mini { bottom: 104px; }
 .sim-view.walk .sim-drag { top: 58px; }
+/* 3D 배치: 문 호·통로·맞춤선, 돌리기 손잡이, 되돌리기, 배치안 */
+.sim-labels path.door { fill: none; stroke: #6b7380; stroke-width: 1.2; stroke-dasharray: 4 3; } .sim-labels path.door.bad { stroke: #e5484d; stroke-width: 1.8; }
+.sim-labels line.nar { stroke: #e8890c; } .sim-labels circle.nar { fill: #e8890c; } .sim-labels span.dl.nar { color: #b25e00; box-shadow: 0 0 0 1px rgba(232,137,12,.5); }
+.sim-labels line.guide { stroke: #d6336c; stroke-width: 1.2; stroke-dasharray: none; opacity: .9; }
+.sim-rh { position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; background: #2f74d0; color: #fff; font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,.25), 0 0 0 3px rgba(255,255,255,.9); cursor: grab; touch-action: none; z-index: 2; padding: 0; }
+.sim-rh[hidden] { display: none; } .sim-rh:active { cursor: grabbing; }
+.sim-hist { position: absolute; right: 8px; top: 56px; display: flex; gap: 6px; }
+.sim-hist button { width: 40px; height: 40px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 19px; font-weight: 700; color: var(--ink); box-shadow: 0 1px 6px rgba(0,0,0,.12); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.sim-hist button:disabled { opacity: .38; }
+.sim-drag, .sim-view.walk .sim-drag { right: 104px; }
+.sim-group h3 { margin: 2px 0 4px; display: flex; gap: 6px; align-items: baseline; } .sim-group h3 small { color: var(--mut); font-weight: 600; }
+.sim-group { margin-bottom: 10px; }
+.sim-lay { display: flex; align-items: center; gap: 8px; } .sim-lay .row-main { flex: 1; min-width: 0; }
+.sim-layf { display: flex; gap: 8px; margin: 10px 0 2px; } .sim-layf input { flex: 1; min-width: 0; }
+.sim-group summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; padding: 4px 0 6px; font-size: 15px; }
+.sim-group summary::-webkit-details-marker { display: none; }
+.sim-group summary::after { content: '▾'; margin-left: auto; color: var(--mut); transition: transform .15s; } .sim-group:not([open]) summary::after { transform: rotate(-90deg); }
+.sim-group summary small { color: var(--mut); font-weight: 600; } .sim-group summary i.neg { color: var(--bad); font-style: normal; }

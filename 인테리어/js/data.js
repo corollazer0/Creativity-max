@@ -352,16 +352,17 @@
 
   // 3D 배치용 문·창 위치 (평면도 이미지에서 읽은 근사치, mm). 벽선(axis h: y=c / v: x=c) 위의 a0~a1 구간, 바닥에서 b~t 높이.
   // kind: open(벽 없음) · door(문) · window(창) · slide(바닥까지 내려오는 미닫이창)
+  // into: 문짝이 열려 들어가는 방(현관문 'out'은 바깥으로). 경첩은 가까운 벽 모서리 쪽으로 계산(hinge: 'a0'|'a1'로 지정 가능)
   const openings = [
     { id: 'o_hall_living', axis: 'h', c: 4200, a0: 5300, a1: 7100, kind: 'open' },
     { id: 'o_hall_ent', axis: 'v', c: 9400, a0: 2700, a1: 4200, kind: 'open' },
-    { id: 'o_bed1', axis: 'v', c: 5300, a0: 3300, a1: 4100, b: 0, t: 2100, kind: 'door' },
-    { id: 'o_bath', axis: 'h', c: 2700, a0: 5450, a1: 6150, b: 0, t: 2050, kind: 'door' },
-    { id: 'o_bed2', axis: 'h', c: 2700, a0: 7250, a1: 8050, b: 0, t: 2100, kind: 'door' },
-    { id: 'o_bed3', axis: 'h', c: 4200, a0: 7250, a1: 8050, b: 0, t: 2100, kind: 'door' },
-    { id: 'o_front', axis: 'v', c: 10700, a0: 3000, a1: 3950, b: 0, t: 2100, kind: 'door' },
-    { id: 'o_store', axis: 'h', c: 1200, a0: 350, a1: 1050, b: 0, t: 2000, kind: 'door' },
-    { id: 'o_util', axis: 'v', c: 8900, a0: 7100, a1: 7850, b: 0, t: 2100, kind: 'door' },
+    { id: 'o_bed1', axis: 'v', c: 5300, a0: 3300, a1: 4100, b: 0, t: 2100, kind: 'door', into: 'r_bed1' },
+    { id: 'o_bath', axis: 'h', c: 2700, a0: 5450, a1: 6150, b: 0, t: 2050, kind: 'door', into: 'r_bath' },
+    { id: 'o_bed2', axis: 'h', c: 2700, a0: 7250, a1: 8050, b: 0, t: 2100, kind: 'door', into: 'r_bed2' },
+    { id: 'o_bed3', axis: 'h', c: 4200, a0: 7250, a1: 8050, b: 0, t: 2100, kind: 'door', into: 'r_bed3' },
+    { id: 'o_front', axis: 'v', c: 10700, a0: 3000, a1: 3950, b: 0, t: 2100, kind: 'door', into: 'out' },
+    { id: 'o_store', axis: 'h', c: 1200, a0: 350, a1: 1050, b: 0, t: 2000, kind: 'door', into: 'r_store' },
+    { id: 'o_util', axis: 'v', c: 8900, a0: 7100, a1: 7850, b: 0, t: 2100, kind: 'door', into: 'r_util' },
     { id: 'o_bed1_win', axis: 'v', c: 1400, a0: 1500, a1: 3900, b: 300, t: 2100, kind: 'window' },
     { id: 'o_living_win', axis: 'v', c: 1400, a0: 4500, a1: 8100, b: 0, t: 2100, kind: 'slide' },
     { id: 'o_balc_win', axis: 'v', c: 0, a0: 1400, a1: 8200, b: 700, t: 2150, kind: 'window' },

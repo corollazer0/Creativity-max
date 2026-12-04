@@ -92,6 +92,46 @@
     rug: { label: '러그', w: 2000, d: 1400, h: 12, color: '#cfc7b9', flat: true, parts: (w, d, h) => [P(0, 0, 0, w, h, d, 'soft')] },
     box: { label: '기타(상자)', w: 600, d: 600, h: 600, color: '#c9ccd1', parts: (w, d, h) => [P(0, 0, 0, w, h, d)] },
   };
+  // 더 많은 종류(부품 역할 mirror: 거울, shade: 빛나는 갓)
+  Object.assign(KINDS, {
+    nightstand: { label: '협탁', w: 450, d: 400, h: 500, color: '#e8e2d8', parts: (w, d, h) => [P(0, 60, 0, w, h - 60, d), P(0, 0, 0, w - 40, 60, d - 40, 'dark'), P(0, h * 0.55, d / 2 + 1, w - 30, 4, 3, 'dark'), P(0, h * 0.78, d / 2 + 8, w * 0.3, 14, 12, 'metal')] },
+    coffee: { label: '거실 테이블', w: 1000, d: 500, h: 380, color: '#cdb89a', parts: (w, d, h) => [P(0, h - 30, 0, w, 30, d), P(0, 80, 0, w - 120, 18, d - 120), ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => P(sx * (w / 2 - 40), 0, sz * (d / 2 - 40), 40, h - 30, 40)))] },
+    vanity: { label: '화장대', w: 800, d: 400, h: 1450, color: '#ece6dc', parts: (w, d, h) => { const t = Math.min(750, h * 0.55), m = h - t;
+      return [P(0, t - 25, 0, w, 25, d), P(-w / 2 + 15, 0, 0, 30, t - 25, d - 20), P(w / 2 - 15, 0, 0, 30, t - 25, d - 20), P(0, t - 170, 0, w - 60, 145, d - 30),
+        P(0, t, -d / 2 + 30, w * 0.7, m, 25), P(0, t + 25, -d / 2 + 44, w * 0.7 - 50, Math.max(10, m - 50), 3, 'mirror')]; } },
+    cabinet: { label: '수납장', w: 800, d: 400, h: 900, color: '#efece6', parts: (w, d, h) => { const n = Math.max(1, Math.round(w / 450)), out = [P(0, 50, 0, w, h - 50, d), P(0, 0, 0, w - 40, 50, d - 40, 'dark')];
+      for (let i = 1; i < n; i++) out.push(P(-w / 2 + (w / n) * i, 70, d / 2 + 1, 4, h - 90, 3, 'dark'));
+      for (let i = 0; i < n; i++) out.push(P(-w / 2 + (w / n) * (i + (i % 2 ? 0.15 : 0.85)), h * 0.55, d / 2 + 8, 12, 140, 14, 'metal'));
+      return out; } },
+    kimchi: { label: '김치냉장고', w: 795, d: 810, h: 1855, color: '#e9e7e2', parts: (w, d, h) => [P(0, 0, 0, w, h, d), P(0, h * 0.5, d / 2 + 1, w - 20, 4, 3, 'dark'), P(0, h * 0.25, d / 2 + 1, w - 20, 4, 3, 'dark'), P(0, h * 0.5, d / 2 + 1, 4, h * 0.5 - 20, 3, 'dark'),
+      P(0, h * 0.92, d / 2 + 12, w * 0.4, 18, 20, 'metal'), P(0, h * 0.46, d / 2 + 12, w * 0.4, 18, 20, 'metal'), P(0, h * 0.21, d / 2 + 12, w * 0.4, 18, 20, 'metal')] },
+    styler: { label: '스타일러', w: 445, d: 585, h: 1850, color: '#eceae6', parts: (w, d, h) => [P(0, 0, 0, w, h, d), P(0, 30, d / 2 + 1, w - 30, h - 60, 4, 'screen'), P(w / 2 - 40, h * 0.5, d / 2 + 8, 12, 200, 12, 'metal')] },
+    lamp: { label: '스탠드 조명', w: 450, d: 450, h: 1600, color: '#2b2c2f', parts: (w, d, h) => [C(0, 12, 0, Math.min(w, d) * 0.32, 24, 'dark'), C(0, h * 0.42, 0, 12, h * 0.8, 'metal'), C(0, h - 170, 0, Math.min(w, d) / 2, 320, 'shade')] },
+    piano: { label: '피아노', w: 1500, d: 600, h: 1250, color: '#1d1d20', parts: (w, d, h) => [P(0, 0, -d / 2 + 160, w, h, 320), P(0, 650, 40, w, 120, d - 80), P(0, 700, d / 2 - 140, w - 160, 25, 150, 'white'), P(-w / 2 + 40, 0, 40, 80, 650, d - 80), P(w / 2 - 40, 0, 40, 80, 650, d - 80)] },
+  });
+  // 표준 크기(가로×깊이×높이 mm). 침대는 매트리스, 가전은 대표 모델 기준. 실제 가구는 줄자로 재서 고치면 된다.
+  const SIZES = {
+    bed: [['싱글', 1000, 2000, 900], ['슈퍼싱글', 1100, 2000, 900], ['퀸', 1500, 2000, 950], ['킹', 1600, 2000, 950], ['라지킹', 1800, 2000, 950]],
+    sofa: [['1인', 900, 850, 800], ['2인', 1600, 900, 830], ['3인', 2200, 950, 830], ['4인', 2800, 950, 830]],
+    wardrobe: [['1칸', 600, 600, 2300], ['2칸', 1200, 600, 2300], ['3칸', 1800, 600, 2300], ['4칸', 2400, 600, 2300]],
+    drawer: [['4단', 800, 450, 900], ['5단', 900, 450, 1100], ['와이드', 1200, 450, 750]],
+    tvstand: [['1500', 1500, 400, 450], ['1800', 1800, 400, 450], ['2400', 2400, 400, 450]],
+    tv: [['55인치', 1230, 60, 710], ['65인치', 1450, 60, 830], ['75인치', 1670, 60, 960], ['85인치', 1900, 60, 1090]],
+    desk: [['1000', 1000, 600, 740], ['1200', 1200, 600, 740], ['1400', 1400, 700, 740], ['1600', 1600, 800, 740]],
+    table: [['2인', 800, 800, 740], ['4인', 1400, 800, 740], ['6인', 1800, 900, 740]],
+    shelf: [['600', 600, 300, 1800], ['800', 800, 300, 1800], ['1200', 1200, 300, 1800]],
+    fridge: [['양문형', 912, 920, 1853], ['4도어', 912, 930, 1853], ['일반형', 700, 750, 1800]],
+    kimchi: [['스탠드형', 795, 810, 1855], ['뚜껑형', 950, 680, 860]],
+    washer: [['드럼 21kg', 686, 830, 990], ['드럼 24kg', 700, 850, 1000], ['통돌이', 690, 740, 1050]],
+    dryer: [['건조기 19kg', 686, 830, 990], ['건조기 22kg', 700, 850, 1000]],
+    styler: [['기본', 445, 585, 1850], ['대형', 465, 600, 1960]],
+    rug: [['1400×2000', 2000, 1400, 12], ['1600×2300', 2300, 1600, 12], ['2000×3000', 3000, 2000, 12]],
+    coffee: [['1000', 1000, 500, 380], ['1200', 1200, 600, 400]],
+    cabinet: [['800', 800, 400, 900], ['1200', 1200, 400, 900]],
+    piano: [['업라이트', 1500, 600, 1250], ['디지털', 1350, 400, 850]],
+  };
+  const GROUPS = [['침실', ['bed', 'wardrobe', 'drawer', 'nightstand', 'vanity']], ['거실', ['sofa', 'tvstand', 'tv', 'coffee', 'rug', 'shelf', 'lamp', 'piano']],
+    ['주방·식사', ['table', 'chair', 'fridge', 'kimchi']], ['공부·작업', ['desk']], ['가전', ['washer', 'dryer', 'styler', 'aircon']], ['기타', ['cabinet', 'box']]];
   const parts = (it) => (KINDS[it.kind] || KINDS.box).parts(+it.w, +it.d, +it.h);
   // 회전한 바닥 사각형 꼭짓점 (rot: 평면도에서 시계 방향 각도)
   function footprint(it) {
@@ -109,13 +149,15 @@
   const vOverlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0) > 1;
   const zOf = (it) => [+it.z || 0, (+it.z || 0) + +it.h];
   const rectPts = (r) => [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
+  // 의자는 식탁·책상·화장대 밑으로 밀어 넣을 수 있다(겹침으로 보지 않음)
+  const UNDER = { table: 1, desk: 1, vanity: 1, coffee: 0 }, tucks = (a, b) => (a.kind === 'chair' && UNDER[b.kind]) || (b.kind === 'chair' && UNDER[a.kind]);
   // 겹침 검사: 벽(창턱 포함)과 다른 가구. 러그처럼 바닥에 까는 것은 제외. 2mm까지는 맞닿은 것으로 본다.
   function collisions(items, pieces) {
     const bad = {}, fp = {};
     items.forEach((it) => (fp[it.id] = footprint(it)));
     items.forEach((it, i) => { if ((KINDS[it.kind] || {}).flat) return; const [z0, z1] = zOf(it);
       pieces.forEach((p) => { if (vOverlap(z0, z1, p.b, p.t) && satOverlap(fp[it.id], rectPts(pieceRect(p)), 2)) (bad[it.id] = bad[it.id] || []).push('wall'); });
-      items.slice(i + 1).forEach((o) => { if ((KINDS[o.kind] || {}).flat) return; const [o0, o1] = zOf(o);
+      items.slice(i + 1).forEach((o) => { if ((KINDS[o.kind] || {}).flat || tucks(it, o)) return; const [o0, o1] = zOf(o);
         if (vOverlap(z0, z1, o0, o1) && satOverlap(fp[it.id], fp[o.id], 2)) { (bad[it.id] = bad[it.id] || []).push(o.id); (bad[o.id] = bad[o.id] || []).push(it.id); } }); });
     return bad;
   }
@@ -160,7 +202,7 @@
     return out.map((v) => ({ x: Math.round(v.x), y: Math.round(v.y), tx: Math.round(v.t[0]), ty: Math.round(v.t[1]), at: v.at }));
   }
   // 새 가구를 놓을 빈 자리: 방 안에서 벽·다른 가구와 겹치지 않는 곳 중 방 가운데에 가장 가까운 곳. 없으면 null.
-  function freeSpot(room, it, items, pieces) {
+  function freeSpot(room, it, items, pieces, avoid) {
     const b = bbox(room.pts), c = centroid(room.pts), [z0, z1] = zOf(it), step = 50, cand = [];
     for (let x = b.x0; x <= b.x1; x += step) for (let y = b.y0; y <= b.y1; y += step) cand.push([x, y]);
     cand.sort((p, q) => Math.hypot(p[0] - c[0], p[1] - c[1]) - Math.hypot(q[0] - c[0], q[1] - c[1]));
@@ -169,7 +211,7 @@
     for (const [x, y] of cand) { const f = footprint(Object.assign({}, it, { x, y }));
       if (!f.every(([px, py]) => inPoly(px, py, room.pts))) continue;
       if (!solid(it)) return { x, y };
-      if (walls.some((w) => satOverlap(f, w, 2)) || others.some((o) => satOverlap(f, o, 2))) continue;
+      if (walls.some((w) => satOverlap(f, w, 2)) || others.some((o) => satOverlap(f, o, 2)) || (avoid || []).some((z) => satOverlap(f, z, 2))) continue;
       return { x, y }; }
     return null;
   }
@@ -191,6 +233,77 @@
     if (!k) { const near = Object.keys(DIR).filter((d) => g0[d] !== null).sort((a, b) => g0[a] - g0[b])[0]; if (!near) return null; k = near; rot = ROT[k]; }
     const g = wallGap(Object.assign({}, it, { rot }), pieces); if (g[k] === null) return null;
     return { x: Math.round(it.x + DIR[k][0] * g[k]), y: Math.round(it.y + DIR[k][1] * g[k]), rot, wall: k };
+  }
+
+  // ── 2-2. 문 열림 · 통로 · 맞춤 ──
+  // 문짝: o.into = 문이 열려 들어가는 방 id, 'out' = 붙은 방의 바깥쪽(현관문). o.hinge('a0'|'a1')가 없으면 가까운 벽 모서리 쪽에 경첩을 둔다.
+  function doors(rooms, openings) {
+    const out = [];
+    openings.filter((o) => o.kind === 'door' && o.into).forEach((o) => {
+      const host = o.into === 'out' ? rooms.find((r) => edges(r.pts).some((e) => { const l = lineOf(e); return l.axis === o.axis && l.c === o.c && o.a0 >= l.a0 && o.a1 <= l.a1; })) : rooms.find((r) => r.id === o.into);
+      if (!host) return; const e = edges(host.pts).find((q) => { const l = lineOf(q); return l.axis === o.axis && l.c === o.c && o.a0 >= l.a0 - 1 && o.a1 <= l.a1 + 1; }); if (!e) return;
+      const l = lineOf(e), n0 = inNormal(host.pts)(e), n = o.into === 'out' ? [-n0[0], -n0[1]] : n0;
+      const end = o.hinge || (o.a0 - l.a0 <= l.a1 - o.a1 ? 'a0' : 'a1'), ha = o[end], fa = end === 'a0' ? o.a1 : o.a0, w = o.a1 - o.a0;
+      const pt = (a) => (o.axis === 'h' ? [a, o.c] : [o.c, a]), hinge = pt(ha), closed = pt(fa), open = [hinge[0] + n[0] * w, hinge[1] + n[1] * w];
+      const a0 = Math.atan2(closed[1] - hinge[1], closed[0] - hinge[0]), a1 = Math.atan2(open[1] - hinge[1], open[0] - hinge[0]);
+      let da = a1 - a0; da = Math.atan2(Math.sin(da), Math.cos(da)); const zone = [hinge];
+      for (let i = 0; i <= 8; i++) { const a = a0 + (da * i) / 8; zone.push([hinge[0] + Math.cos(a) * w, hinge[1] + Math.sin(a) * w]); }
+      out.push({ id: o.id, o, w, hinge, closed, open, n, a0, da, zone, room: o.into === 'out' ? null : o.into });
+    });
+    return out;
+  }
+  // 문이 열리는 자리를 막는 가구 {가구id: [문id]}. 바닥에 까는 것과 문 위(2m 넘는 높이)에 단 것은 뺀다.
+  function doorBlocks(items, doorList) {
+    const out = {};
+    (items || []).forEach((it) => { if (!solid(it) || (+it.z || 0) >= 1900) return; const f = footprint(it);
+      doorList.forEach((d) => { if (satOverlap(f, d.zone, 5)) (out[it.id] = out[it.id] || []).push(d.id); }); });
+    return out;
+  }
+  // 사방으로 가장 가까운 벽이나 가구까지 거리 {left:{d, by:'wall'|가구id}, ...}. 통로 폭을 볼 때 쓴다.
+  function gaps(it, items, pieces) {
+    const b = bbox(footprint(it)), [z0, z1] = zOf(it), out = { left: null, right: null, up: null, down: null };
+    const obs = pieces.filter((p) => vOverlap(z0, z1, p.b, p.t)).map((p) => ({ r: pieceRect(p), by: 'wall' }))
+      .concat(solid(it) ? (items || []).filter((o) => o.id !== it.id && solid(o) && vOverlap(z0, z1, ...zOf(o))).map((o) => ({ r: bbox(footprint(o)), by: o.id })) : []);
+    const set = (k, d, by) => { if (d >= -2 && (out[k] === null || d < out[k].d)) out[k] = { d: Math.round(Math.max(0, d)), by }; };
+    obs.forEach(({ r, by }) => {
+      if (r.y1 > b.y0 + 1 && r.y0 < b.y1 - 1) { if (r.x1 <= b.x0 + 2) set('left', b.x0 - r.x1, by); if (r.x0 >= b.x1 - 2) set('right', r.x0 - b.x1, by); }
+      if (r.x1 > b.x0 + 1 && r.x0 < b.x1 - 1) { if (r.y1 <= b.y0 + 2) set('up', b.y0 - r.y1, by); if (r.y0 >= b.y1 - 2) set('down', r.y0 - b.y1, by); } });
+    return out;
+  }
+  const AISLE = 600; // 사람이 지나가는 통로 최소 폭(mm). 150mm 이상 이보다 좁으면 「좁음」으로 알린다(화면 쪽에서 판단).
+  // 끌어 옮길 때 맞춤: 벽 면에 맞대기, 다른 가구에 맞대기, 가장자리·가운데 줄 맞추기. tol(mm) 안이면 붙인다.
+  function snapMove(it, x, y, items, pieces, tol) {
+    const m = Object.assign({}, it, { x, y }), b = bbox(footprint(m)), [z0, z1] = zOf(it), best = { x: null, y: null };
+    const E = { x: [b.x0, (b.x0 + b.x1) / 2, b.x1], y: [b.y0, (b.y0 + b.y1) / 2, b.y1] }, rank = { wall: 0, flush: 1, align: 2 };
+    const offer = (ax, d, at, span, kind) => { if (Math.abs(d) > tol) return; const c = best[ax];
+      if (!c || Math.abs(d) < Math.abs(c.d) - 1 || (Math.abs(Math.abs(d) - Math.abs(c.d)) <= 1 && rank[kind] < rank[c.kind])) best[ax] = { d, at, span, kind }; };
+    pieces.forEach((p) => { if (!vOverlap(z0, z1, p.b, p.t)) return; const r = pieceRect(p);
+      if (r.y1 > b.y0 && r.y0 < b.y1) { const sp = [Math.max(r.y0, b.y0 - 400), Math.min(r.y1, b.y1 + 400)]; if (r.x1 <= b.x0 + tol) offer('x', r.x1 - b.x0, r.x1, sp, 'wall'); if (r.x0 >= b.x1 - tol) offer('x', r.x0 - b.x1, r.x0, sp, 'wall'); }
+      if (r.x1 > b.x0 && r.x0 < b.x1) { const sp = [Math.max(r.x0, b.x0 - 400), Math.min(r.x1, b.x1 + 400)]; if (r.y1 <= b.y0 + tol) offer('y', r.y1 - b.y0, r.y1, sp, 'wall'); if (r.y0 >= b.y1 - tol) offer('y', r.y0 - b.y1, r.y0, sp, 'wall'); } });
+    (items || []).forEach((o) => { if (o.id === it.id) return; const q = bbox(footprint(o)), Q = { x: [q.x0, (q.x0 + q.x1) / 2, q.x1], y: [q.y0, (q.y0 + q.y1) / 2, q.y1] };
+      if (Math.hypot(o.x - x, o.y - y) > 5000) return; const both = solid(o) && solid(it) && vOverlap(z0, z1, ...zOf(o));
+      [['x', 'y'], ['y', 'x']].forEach(([ax, ot]) => { const sp = [Math.min(Q[ot][0], E[ot][0]), Math.max(Q[ot][2], E[ot][2])];
+        if (both && Q[ot][2] > E[ot][0] - 50 && Q[ot][0] < E[ot][2] + 50) { offer(ax, Q[ax][2] - E[ax][0], Q[ax][2], sp, 'flush'); offer(ax, Q[ax][0] - E[ax][2], Q[ax][0], sp, 'flush'); }
+        for (let i = 0; i < 3; i++) offer(ax, Q[ax][i] - E[ax][i], Q[ax][i], sp, 'align'); }); });
+    const g = (ax) => best[ax] && { axis: ax, at: Math.round(best[ax].at), a0: Math.round(best[ax].span[0]), a1: Math.round(best[ax].span[1]), kind: best[ax].kind };
+    return { x: Math.round(x + (best.x ? best.x.d : 0)), y: Math.round(y + (best.y ? best.y.d : 0)), guides: [g('x'), g('y')].filter(Boolean) };
+  }
+  // 방 안에서 걸어갈 수 있는 자리: 방 안이고, 벽과 가구에서 r(mm) 떨어진 곳
+  function walkable(x, y, rooms, items, pieces, r) {
+    r = r || 180; if (!roomAt(rooms, x, y)) return false; const s = sq(x, y, r);
+    if (pieces.some((p) => p.b < 1500 && satOverlap(s, rectPts(pieceRect(p)), 0))) return false;
+    return !(items || []).some((it) => solid(it) && (+it.z || 0) < 1500 && satOverlap(s, footprint(it), 0));
+  }
+
+  // 방 이름표 자리: 이름표(w×h mm)가 방 안에 들어가고 가구·문 열림 자리와 겹치지 않는 곳 중 방 가운데에 가까운 곳
+  function labelSpot(room, items, zones, w, h) {
+    const b = bbox(room.pts), c = centroid(room.pts), m = HALF + 40, cand = [];
+    for (let x = b.x0 + m + w / 2; x <= b.x1 - m - w / 2; x += 125) for (let y = b.y0 + m + h / 2; y <= b.y1 - m - h / 2; y += 125) cand.push([x, y]);
+    cand.sort((p, q) => Math.hypot(p[0] - c[0], p[1] - c[1]) - Math.hypot(q[0] - c[0], q[1] - c[1]));
+    const blocks = (items || []).filter(solid).map(footprint).concat(zones || []);
+    for (const [x, y] of cand) { const r = [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
+      if (r.every(([px, py]) => inPoly(px, py, room.pts)) && !blocks.some((f) => satOverlap(r, f, 0))) return [x, y]; }
+    return c;
   }
 
   // ── 3. 자재 ──
@@ -361,7 +474,7 @@
   }
 
   const api = { WALL_T, HALF, CEIL, wallLines, wallPieces, pieceRect, roomFaces, inset, inPoly, roomAt, bbox, edges, cutIv, mergeIv,
-    KINDS, parts, footprint, satOverlap, collisions, clearance, centroid, viewpoints, freeSpot, wallGap, wallSnap,
+    KINDS, SIZES, GROUPS, parts, footprint, satOverlap, collisions, clearance, centroid, viewpoints, freeSpot, wallGap, wallSnap, doors, doorBlocks, gaps, AISLE, snapMove, walkable, labelSpot,
     TYPES, presetFor, numIn, S2L, l2s, fromRGBA, toRGBA, meanLin, delight, makeTileable, tileAxis, layUnits, heightOf, normalMap, roughMap, glossToRough, calibTarget, gainFor, applyGain, autoCrop, buildMaps, PAPER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SIMCORE = api;
 })(this);

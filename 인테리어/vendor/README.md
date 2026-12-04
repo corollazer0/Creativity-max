@@ -18,6 +18,7 @@ export * from 'three';
 export { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 export { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 export { WebGLPathTracer, GradientEquirectTexture } from 'three-gpu-pathtracer';
+export { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 JS
 npx esbuild entry.js --bundle --format=esm --minify --target=es2020 --legal-comments=eof --outfile=three-bundle.js
 ```
